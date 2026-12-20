@@ -1,2 +1,101 @@
-# weraveparty
-rave party better.
+# WeRaveParty
+
+WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pusher, Clerk, and Turso.
+
+## Setup
+
+1. Install Node.js 20 or newer and copy `.env.example` to `.env.local`.
+2. Fill in the Clerk, Turso, Hyperbeam, and Pusher credentials.
+3. Install dependencies:
+
+   ```sh
+   npm install next@15 react@19 react-dom@19 @clerk/nextjs @libsql/client drizzle-orm @hyperbeam/iframe pusher pusher-js lucide-react
+   ```
+
+4. Install development dependencies:
+
+   ```sh
+   npm install --save-dev typescript @types/node @types/react @types/react-dom drizzle-kit tailwindcss@3 postcss autoprefixer eslint eslint-config-next @eslint/eslintrc
+   ```
+
+5. Apply the database schema to the configured Turso database:
+
+   ```sh
+   npm run db:push
+   ```
+
+6. Start the app:
+
+   ```sh
+   npm run dev
+   ```
+
+## Environment
+
+`NEXT_PUBLIC_*` values are intentionally public client configuration. Keep all other provider secrets private and never commit `.env.local`.
+
+Room links are bearer links: anyone who has a link can view its browser and join its chat.
+
+## Deploy on Vercel
+
+Add these values in **Vercel → Project → Settings → Environment Variables**. Add them to every environment where the app should run (Production, Preview, and/or Development), then redeploy after changing them.
+
+```text
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+CLERK_SECRET_KEY
+TURSO_DATABASE_URL
+TURSO_AUTH_TOKEN
+HYPERBEAM_API_KEY
+PUSHER_APP_ID
+PUSHER_KEY
+PUSHER_SECRET
+PUSHER_CLUSTER
+NEXT_PUBLIC_PUSHER_KEY
+NEXT_PUBLIC_PUSHER_CLUSTER
+```
+
+Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CLUSTER`) and browser (`NEXT_PUBLIC_PUSHER_KEY`, `NEXT_PUBLIC_PUSHER_CLUSTER`) variables. Keep secret keys private; only the `NEXT_PUBLIC_*` values are exposed to the browser. Before the first deployment, run `npm run db:push` against the production Turso database.
+
+## Project layout
+
+```text
+.
+├── .env.example
+├── .gitignore
+├── eslint.config.mjs
+├── drizzle.config.ts
+├── middleware.ts
+├── next.config.ts
+├── package.json
+├── postcss.config.mjs
+├── public/
+│   ├── werave-wordmark.png
+│   ├── werave-logo.png
+│   └── xmass.gif
+├── src/
+│   ├── app/
+│   │   ├── api/
+│   │   │   ├── chat/route.ts
+│   │   │   └── rooms/
+│   │   │       ├── [roomId]/route.ts
+│   │   │       ├── [roomId]/control/route.ts
+│   │   │       └── route.ts
+│   │   ├── room/[roomId]/page.tsx
+│   │   ├── globals.css
+│   │   ├── layout.tsx
+│   │   └── page.tsx
+│   ├── components/
+│   │   ├── chat-panel.tsx
+│   │   ├── home-page.tsx
+│   │   ├── room-client.tsx
+│   │   └── virtual-browser.tsx
+│   ├── db/
+│   │   ├── index.ts
+│   │   └── schema.ts
+│   ├── lib/
+│   │   ├── pusher.ts
+│   │   └── validation.ts
+│   └── types.d.ts
+├── tailwind.config.ts
+└── tsconfig.json
+```

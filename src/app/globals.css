@@ -1,0 +1,323 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  background: #080b0a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: #080b0a;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: #080b0a;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgba(225, 189, 112, 0.3);
+  color: #fff;
+}
+
+.hero-glow {
+  background: radial-gradient(ellipse at center, rgba(225, 189, 112, 0.11), transparent 68%);
+}
+
+.holiday-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 12% 2%, rgba(147, 46, 54, 0.16), transparent 34rem),
+    radial-gradient(ellipse at 86% 22%, rgba(30, 94, 65, 0.18), transparent 38rem),
+    linear-gradient(180deg, #080b0a 0%, #0b100d 54%, #080b0a 100%);
+}
+
+.winter-snow {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.winter-snow::before,
+.winter-snow::after {
+  position: absolute;
+  inset: -35% 0 0;
+  content: "";
+  background-repeat: repeat;
+  animation: snowfall 24s linear infinite;
+}
+
+.winter-snow::before {
+  opacity: 0.26;
+  background-image:
+    radial-gradient(2px 2px at 24px 36px, rgba(255, 255, 255, 0.8) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 120px 100px, rgba(236, 221, 185, 0.7) 98%, transparent),
+    radial-gradient(1px 1px at 200px 170px, rgba(255, 255, 255, 0.65) 98%, transparent);
+  background-size: 270px 240px;
+}
+
+.winter-snow::after {
+  opacity: 0.16;
+  background-image:
+    radial-gradient(2px 2px at 60px 48px, rgba(255, 255, 255, 0.8) 98%, transparent),
+    radial-gradient(1px 1px at 170px 138px, rgba(237, 204, 139, 0.7) 98%, transparent);
+  background-size: 340px 310px;
+  animation-duration: 34s;
+  animation-delay: -12s;
+}
+
+.holiday-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  border: 1px solid rgba(225, 189, 112, 0.2);
+  border-radius: 9999px;
+  background: rgba(225, 189, 112, 0.07);
+  padding: 0.55rem 0.85rem;
+  color: #e8cf99;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+}
+
+.holiday-gradient-text {
+  background: linear-gradient(105deg, #f3dfb2 4%, #d8b86f 52%, #d98076 100%);
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.holiday-button-primary,
+.holiday-button-quiet {
+  transform: translateY(0);
+  transition:
+    transform 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    color 180ms ease;
+}
+
+.holiday-button-primary {
+  border: 1px solid rgba(255, 235, 190, 0.48);
+  background: linear-gradient(135deg, #e5c779, #c99c59);
+  color: #17170f;
+  box-shadow: 0 8px 26px rgba(173, 132, 61, 0.15);
+}
+
+.holiday-button-primary:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: linear-gradient(135deg, #f1d996, #d9af68);
+  box-shadow: 0 12px 32px rgba(173, 132, 61, 0.25);
+}
+
+.holiday-button-primary:active:not(:disabled),
+.holiday-button-quiet:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.holiday-button-quiet {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.035);
+  color: #e8e7e1;
+}
+
+.holiday-button-quiet:hover {
+  transform: translateY(-1px);
+  border-color: rgba(225, 189, 112, 0.38);
+  background: rgba(225, 189, 112, 0.08);
+  color: #f3dfb2;
+}
+
+.holiday-button-shared {
+  border-color: rgba(127, 185, 143, 0.38);
+  background: rgba(37, 93, 61, 0.28);
+  color: #c8e5ce;
+}
+
+.holiday-button-shared:hover {
+  border-color: rgba(149, 207, 165, 0.58);
+  background: rgba(37, 93, 61, 0.42);
+  color: #e2f5e5;
+}
+
+.holiday-input,
+.holiday-input-wrap {
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(9, 15, 11, 0.72);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.holiday-input:focus,
+.holiday-input-wrap:focus-within {
+  border-color: rgba(225, 189, 112, 0.56);
+  box-shadow: 0 0 0 3px rgba(225, 189, 112, 0.08);
+}
+
+.holiday-preview {
+  border: 1px solid rgba(232, 210, 162, 0.15);
+  background: linear-gradient(145deg, rgba(18, 31, 24, 0.98), rgba(11, 15, 13, 0.98));
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.45);
+}
+
+.holiday-stage {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(37, 104, 69, 0.44), transparent 50%),
+    radial-gradient(ellipse at 50% 100%, rgba(119, 44, 49, 0.17), transparent 60%),
+    linear-gradient(145deg, #111b15, #0b100d 72%);
+}
+
+.holiday-tree-halo {
+  border: 1px solid rgba(225, 189, 112, 0.08);
+  background: radial-gradient(circle, rgba(220, 184, 104, 0.1), transparent 69%);
+  animation: halo-pulse 5s ease-in-out infinite;
+}
+
+.holiday-tree-gif {
+  display: block;
+  width: auto;
+  height: clamp(150px, 40vw, 280px);
+  max-width: 90%;
+  border-radius: 0.75rem;
+  object-fit: contain;
+}
+
+.holiday-ornament {
+  width: 1.15rem;
+  height: 1.15rem;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 50%;
+  box-shadow: inset -4px -4px 8px rgba(0, 0, 0, 0.24), 0 0 20px currentColor;
+  animation: ornament-sway 4.8s ease-in-out infinite;
+}
+
+.holiday-ornament::before {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  width: 1px;
+  height: 1.15rem;
+  background: rgba(225, 189, 112, 0.38);
+  content: "";
+}
+
+.holiday-ornament-red {
+  color: #d77870;
+  background: #a94248;
+}
+
+.holiday-ornament-gold {
+  color: #e8cd85;
+  background: #d1aa5b;
+  animation-delay: -1.6s;
+}
+
+.holiday-ornament-green {
+  color: #7cbd99;
+  background: #438565;
+  animation-delay: -2.7s;
+}
+
+.holiday-avatar {
+  color: #122018;
+}
+
+.holiday-avatar-1 {
+  background: #d7b877;
+}
+
+.holiday-avatar-2 {
+  background: #b96c67;
+}
+
+.holiday-avatar-3 {
+  background: #75a885;
+}
+
+.holiday-avatar-4 {
+  background: #d4d0c0;
+}
+
+.animate-enter {
+  animation: enter-up 700ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.animate-enter-delayed {
+  animation: enter-up 850ms 120ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+@keyframes snowfall {
+  from {
+    transform: translate3d(0, -4%, 0);
+  }
+  to {
+    transform: translate3d(18px, 36%, 0);
+  }
+}
+
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ornament-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes halo-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
