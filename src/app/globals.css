@@ -127,7 +127,8 @@ button {
   animation: room-sparkle-drift 28s linear infinite;
 }
 
-.browser-fullscreen-stage:fullscreen {
+.browser-fullscreen-stage:fullscreen,
+.browser-fullscreen-stage.browser-fullscreen-fallback {
   width: 100vw;
   height: 100vh;
   height: 100dvh;
@@ -137,7 +138,14 @@ button {
   border-radius: 0;
 }
 
-.browser-fullscreen-stage:fullscreen > div:nth-child(2) {
+.browser-fullscreen-stage.browser-fullscreen-fallback {
+  position: fixed;
+  z-index: 9999;
+  inset: 0;
+}
+
+.browser-fullscreen-stage:fullscreen > div:nth-child(2),
+.browser-fullscreen-stage.browser-fullscreen-fallback > div:nth-child(2) {
   min-height: 0;
 }
 

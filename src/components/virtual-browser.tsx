@@ -48,8 +48,8 @@ export function VirtualBrowser({
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
   const [isReady, setIsReady] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [fullscreenError, setFullscreenError] = useState("");
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
   const [isHostControlReady, setIsHostControlReady] = useState(false);
   const [isGrantingHostControl, setIsGrantingHostControl] = useState(false);
   const [hostControlError, setHostControlError] = useState("");
@@ -61,15 +61,25 @@ export function VirtualBrowser({
   const [inviteError, setInviteError] = useState("");
   const [isSendingInvite, setIsSendingInvite] = useState(false);
   const browserStageRef = useRef<HTMLDivElement>(null);
+  const isFullscreen = isNativeFullscreen || isFallbackFullscreen;
 
   useEffect(() => {
     function syncFullscreenState() {
-      setIsFullscreen(document.fullscreenElement === browserStageRef.current);
+      setIsNativeFullscreen(document.fullscreenElement === browserStageRef.current);
     }
 
     document.addEventListener("fullscreenchange", syncFullscreenState);
     return () => document.removeEventListener("fullscreenchange", syncFullscreenState);
   }, []);
+
+  useEffect(() => {
+    if (!isFallbackFullscreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isFallbackFullscreen]);
 
   useEffect(() => {
     let disposed = false;
@@ -164,19 +174,30 @@ export function VirtualBrowser({
     const stage = browserStageRef.current;
     if (!stage) return;
 
-    setFullscreenError("");
-    try {
-      if (document.fullscreenElement === stage) {
+    if (isFallbackFullscreen) {
+      setIsFallbackFullscreen(false);
+      return;
+    }
+
+    if (document.fullscreenElement === stage) {
+      try {
         await document.exitFullscreen();
-      } else {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        await stage.requestFullscreen();
+      } catch (reason) {
+        console.error("Could not exit browser fullscreen.", {
+          errorType: reason instanceof Error ? reason.name : "UnknownError",
+        });
       }
-    } catch (reason) {
-      console.error("Could not toggle browser fullscreen.", {
-        errorType: reason instanceof Error ? reason.name : "UnknownError",
-      });
-      setFullscreenError("Full screen is unavailable in this browser.");
+      return;
+    }
+
+    try {
+      if (typeof stage.requestFullscreen === "function") {
+        await stage.requestFullscreen();
+      } else {
+        setIsFallbackFullscreen(true);
+      }
+    } catch {
+      setIsFallbackFullscreen(true);
     }
   }
 
@@ -306,7 +327,7 @@ export function VirtualBrowser({
       )}
 
       <div className="relative flex min-h-[300px] flex-1 flex-col items-center bg-gradient-to-b from-[#1b2025] via-[#101418] to-[#272c32] px-2 pt-3 sm:px-5 sm:pt-4">
-        <div ref={browserStageRef} className="browser-fullscreen-stage relative flex min-h-[260px] w-full flex-1 flex-col overflow-hidden rounded-t-[1.1rem] border border-white/15 bg-[#050607] shadow-[0_16px_45px_rgba(0,0,0,.4),inset_0_1px_0_rgba(255,255,255,.08)] sm:min-h-[380px]">
+        <div ref={browserStageRef} className={`browser-fullscreen-stage relative flex min-h-[260px] w-full flex-1 flex-col overflow-hidden rounded-t-[1.1rem] border border-white/15 bg-[#050607] shadow-[0_16px_45px_rgba(0,0,0,.4),inset_0_1px_0_rgba(255,255,255,.08)] sm:min-h-[380px] ${isFallbackFullscreen ? "browser-fullscreen-fallback" : ""}`}>
           <div aria-hidden="true" className="grid h-3 shrink-0 place-items-center bg-[#08090b]">
             <span className="h-[3px] w-12 rounded-full bg-[#25292e]" />
           </div>
@@ -323,11 +344,6 @@ export function VirtualBrowser({
                 <Minimize2 size={15} />
                 <span>Exit</span>
               </button>
-            )}
-            {fullscreenError && (
-              <p role="alert" className="pointer-events-none absolute bottom-3 left-3 right-3 z-30 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100">
-                {fullscreenError}
-              </p>
             )}
             {!isReady && !error && (
               <div className="absolute inset-0 grid place-items-center bg-[#0b0b0d]">
