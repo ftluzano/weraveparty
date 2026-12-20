@@ -30,19 +30,35 @@ export function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: roomName }),
       });
-      const payload: unknown = await response.json();
+      const responseBody = await response.text();
+      let payload: unknown;
+      if (responseBody) {
+        try {
+          payload = JSON.parse(responseBody) as unknown;
+        } catch {
+          payload = undefined;
+        }
+      }
+
+      const serverError =
+        payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+          ? payload.error
+          : undefined;
+
+      if (!response.ok) {
+        throw new Error(
+          serverError ??
+            `Room creation failed (HTTP ${response.status}). Check your Vercel function logs and environment variables.`,
+        );
+      }
+
       if (
-        !response.ok ||
         !payload ||
         typeof payload !== "object" ||
         !("roomId" in payload) ||
         typeof payload.roomId !== "string"
       ) {
-        const message =
-          payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-            ? payload.error
-            : "Could not create your room. Please try again.";
-        throw new Error(message);
+        throw new Error("The server returned an invalid response while creating the room. Check your Vercel function logs.");
       }
       router.push(`/room/${payload.roomId}`);
     } catch (reason) {

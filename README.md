@@ -5,11 +5,11 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 ## Setup
 
 1. Install Node.js 20 or newer and copy `.env.example` to `.env.local`.
-2. Fill in the Clerk, Turso, Hyperbeam, and Pusher credentials.
+2. Fill in the Clerk, Turso, Hyperbeam, Pusher, and Resend credentials.
 3. Install dependencies:
 
    ```sh
-   npm install next@15 react@19 react-dom@19 @clerk/nextjs @libsql/client drizzle-orm @hyperbeam/iframe pusher pusher-js lucide-react
+   npm install next@15 react@19 react-dom@19 @clerk/nextjs @libsql/client drizzle-orm @hyperbeam/iframe pusher pusher-js resend lucide-react
    ```
 
 4. Install development dependencies:
@@ -34,7 +34,22 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 
 `NEXT_PUBLIC_*` values are intentionally public client configuration. Keep all other provider secrets private and never commit `.env.local`.
 
-Room links are bearer links: anyone who has a link can view its browser and join its chat.
+Room links are bearer links: anyone who has a link can open the room directly and join its browser and chat without signing in. The room host can also email an invitation from the browser toolbar.
+
+Clerk continues to manage accounts and new-device sign-in. Enable email code or email-link sign-in in the Clerk Dashboard. Resend sends room-invitation emails from your verified domain; it is not a separate authentication system.
+
+Verify `weraveparty.me` in Resend and configure the domain's requested DNS records before sending production invitations. Set `RESEND_FROM_EMAIL` to an address on that verified domain, such as `WeRaveParty <invites@weraveparty.me>`.
+
+To deliver Clerk authentication emails through Resend as well, configure Clerk's custom SMTP provider if that option is available for your Clerk instance:
+
+```text
+Host: smtp.resend.com
+Port: 587
+Username: resend
+Password: your Resend API key
+```
+
+Resend SMTP requires a verified sending domain. Otherwise, Clerk continues to send its own sign-in emails while Resend sends room invites.
 
 ## Deploy on Vercel
 
@@ -46,6 +61,9 @@ CLERK_SECRET_KEY
 TURSO_DATABASE_URL
 TURSO_AUTH_TOKEN
 HYPERBEAM_API_KEY
+RESEND_API_KEY
+RESEND_FROM_EMAIL
+APP_URL
 PUSHER_APP_ID
 PUSHER_KEY
 PUSHER_SECRET
@@ -55,6 +73,8 @@ NEXT_PUBLIC_PUSHER_CLUSTER
 ```
 
 Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CLUSTER`) and browser (`NEXT_PUBLIC_PUSHER_KEY`, `NEXT_PUBLIC_PUSHER_CLUSTER`) variables. Keep secret keys private; only the `NEXT_PUBLIC_*` values are exposed to the browser. Before the first deployment, run `npm run db:push` against the production Turso database.
+
+Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resend, set `RESEND_FROM_EMAIL` to `WeRaveParty <invites@weraveparty.me>`, and keep `RESEND_API_KEY` secret. For Clerk sign-in emails through Resend, use the Resend SMTP credentials in Clerk's custom SMTP settings if available for your instance; otherwise Clerk's built-in delivery still handles sign-in.
 
 ## Project layout
 
@@ -78,6 +98,7 @@ Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CL
 │   │   │   ├── chat/route.ts
 │   │   │   └── rooms/
 │   │   │       ├── [roomId]/route.ts
+│   │   │       ├── [roomId]/invite/route.ts
 │   │   │       ├── [roomId]/control/route.ts
 │   │   │       └── route.ts
 │   │   ├── room/[roomId]/page.tsx

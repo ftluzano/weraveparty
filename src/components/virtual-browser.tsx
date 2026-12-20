@@ -1,8 +1,8 @@
 "use client";
 
 import Hyperbeam from "@hyperbeam/iframe";
-import { Copy, LoaderCircle, MousePointer2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Copy, LoaderCircle, Mail, MousePointer2 } from "lucide-react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 type RoomDetails = {
   id: string;
@@ -31,6 +31,16 @@ async function updateRoomControl(
   }
 }
 
+async function readJsonResponse(response: Response): Promise<unknown> {
+  const body = await response.text();
+  if (!body) return null;
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 export function VirtualBrowser({ room }: { room: RoomDetails }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
@@ -39,6 +49,11 @@ export function VirtualBrowser({ room }: { room: RoomDetails }) {
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [showEmailInvite, setShowEmailInvite] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteStatus, setInviteStatus] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [isSendingInvite, setIsSendingInvite] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -108,8 +123,40 @@ export function VirtualBrowser({ room }: { room: RoomDetails }) {
     }
   }
 
+  async function sendEmailInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!room.adminToken || isSendingInvite) return;
+
+    setInviteError("");
+    setInviteStatus("");
+    setIsSendingInvite(true);
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: inviteEmail }),
+      });
+      const payload = await readJsonResponse(response);
+      const message =
+        payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+          ? payload.error
+          : undefined;
+
+      if (!response.ok) {
+        throw new Error(message ?? `Could not send the invitation (HTTP ${response.status}).`);
+      }
+
+      setInviteStatus(`Invitation sent to ${inviteEmail.trim()}.`);
+      setInviteEmail("");
+    } catch (reason) {
+      setInviteError(reason instanceof Error ? reason.message : "Could not send the invitation. Please try again.");
+    } finally {
+      setIsSendingInvite(false);
+    }
+  }
+
   return (
-    <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-emerald-100/10 bg-[#101512] shadow-[0_24px_70px_rgba(0,0,0,.24)]">
+    <section className="relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-emerald-100/10 bg-[#101512] shadow-[0_24px_70px_rgba(0,0,0,.24)]">
       <div className="flex min-h-14 items-center justify-between gap-3 border-b border-white/[.07] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.06] text-accent">
@@ -143,8 +190,57 @@ export function VirtualBrowser({ room }: { room: RoomDetails }) {
             <Copy size={14} />
             <span className="hidden sm:inline">{copied ? "Copied!" : "Invite"}</span>
           </button>
+          {room.adminToken && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowEmailInvite((shown) => !shown);
+                setInviteError("");
+                setInviteStatus("");
+              }}
+              aria-expanded={showEmailInvite}
+              className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
+            >
+              <Mail size={14} />
+              <span className="hidden sm:inline">Email invite</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {showEmailInvite && room.adminToken && (
+        <form
+          onSubmit={sendEmailInvite}
+          className="absolute right-3 top-16 z-20 w-[min(21rem,calc(100%-1.5rem))] rounded-xl border border-white/10 bg-[#111713] p-4 shadow-2xl"
+        >
+          <label htmlFor="invite-email" className="mb-2 block text-sm font-medium text-zinc-200">
+            Invite by email
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="invite-email"
+              type="email"
+              required
+              maxLength={254}
+              value={inviteEmail}
+              onChange={(event) => setInviteEmail(event.target.value)}
+              placeholder="friend@example.com"
+              className="holiday-input min-w-0 flex-1 rounded-lg px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500"
+            />
+            <button
+              type="submit"
+              disabled={isSendingInvite}
+              className="holiday-button-primary inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-wait disabled:opacity-70"
+            >
+              {isSendingInvite && <LoaderCircle size={14} className="animate-spin" />}
+              Send
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-zinc-500">The link opens the room directly. No account is required.</p>
+          {inviteError && <p role="alert" className="mt-2 text-xs text-rose-300">{inviteError}</p>}
+          {inviteStatus && <p role="status" className="mt-2 text-xs text-emerald-200">{inviteStatus}</p>}
+        </form>
+      )}
 
       <div className="relative min-h-[260px] flex-1 bg-black sm:min-h-[380px]">
         <div ref={containerRef} className="absolute inset-0 h-full w-full" />
