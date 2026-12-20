@@ -71,22 +71,30 @@ export async function POST(
     }
     sessionUrl.search = "";
     sessionUrl.hash = "";
+    const baseUrl = sessionUrl.toString().replace(/\/$/, "");
+    const authorization = `Bearer ${room.adminToken}`;
 
-    const operation = body.enabled ? "addRoles" : "removeRoles";
-    const response = await fetch(
-      `${sessionUrl.toString().replace(/\/$/, "")}/${operation}`,
-      {
+    async function callHyperbeam(operation: string, args: unknown[]) {
+      const response = await fetch(`${baseUrl}/${operation}`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${room.adminToken}`,
+          Authorization: authorization,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify([[body.userId], ["control"], false]),
+        body: JSON.stringify(args),
         cache: "no-store",
-      },
-    );
-    if (!response.ok) {
-      throw new Error(`Hyperbeam role update failed with status ${response.status}.`);
+      });
+      if (!response.ok) {
+        throw new Error(`Hyperbeam ${operation} failed with status ${response.status}.`);
+      }
+    }
+
+    if (body.enabled) {
+      await callHyperbeam("addRoles", [[body.userId], ["control"], false]);
+      await callHyperbeam("setPermissions", [body.userId, { control_disabled: false }]);
+    } else {
+      await callHyperbeam("setPermissions", [body.userId, { control_disabled: true }]);
+      await callHyperbeam("removeRoles", [[body.userId], ["control"], false]);
     }
 
     if (memberId) {
@@ -98,6 +106,7 @@ export async function POST(
   } catch (error) {
     console.error("Could not update Hyperbeam browser control.", {
       errorType: error instanceof Error ? error.name : "UnknownError",
+      message: error instanceof Error ? error.message : "Unknown error",
     });
     return NextResponse.json({ error: "Could not update browser control. Please try again." }, { status: 502 });
   }

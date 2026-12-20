@@ -195,7 +195,7 @@ export async function POST(request: Request) {
         start_url: "https://www.google.com",
         ublock: true,
         offline_timeout: 300,
-        control_disable_default: true,
+        default_roles: ["chrome_apis", "resize"],
       }),
       cache: "no-store",
     });
