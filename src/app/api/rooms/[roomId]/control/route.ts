@@ -6,6 +6,37 @@ import { rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
+type RoleOperation = "addRoles" | "removeRoles";
+
+async function updateRoles(
+  embedUrl: string,
+  adminToken: string,
+  operation: RoleOperation,
+  userIds: string[],
+) {
+  const sessionUrl = new URL(embedUrl);
+  if (sessionUrl.protocol !== "https:" || !sessionUrl.hostname.endsWith(".hyperbeam.com")) {
+    throw new Error("Stored Hyperbeam embed URL has an invalid origin.");
+  }
+  sessionUrl.search = "";
+  sessionUrl.hash = "";
+
+  const endpoint = `${sessionUrl.toString().replace(/\/$/, "")}/${operation}`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${adminToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify([userIds, ["control"]]),
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error(`Hyperbeam role update failed with status ${response.status}.`);
+  }
+}
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ roomId: string }> },
@@ -29,6 +60,8 @@ export async function POST(
 
   if (
     !isRecord(body) ||
+    typeof body.userId !== "string" ||
+    !/^[A-Za-z0-9_-]{1,200}$/.test(body.userId) ||
     (body.memberId !== undefined &&
       (typeof body.memberId !== "string" ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(body.memberId))) ||
@@ -38,11 +71,7 @@ export async function POST(
   }
 
   const [room] = await getDb()
-    .select({
-      id: rooms.id,
-      hostId: rooms.hostId,
-      isActive: rooms.isActive,
-    })
+    .select()
     .from(rooms)
     .where(eq(rooms.id, roomId))
     .limit(1);
@@ -56,6 +85,20 @@ export async function POST(
   const memberId = typeof body.memberId === "string" ? body.memberId : userId;
   if (memberId === userId && !body.enabled) {
     return NextResponse.json({ error: "The host's browser control cannot be revoked." }, { status: 400 });
+  }
+
+  try {
+    await updateRoles(
+      room.hyperbeamEmbedUrl,
+      room.hyperbeamAdminToken,
+      body.enabled ? "addRoles" : "removeRoles",
+      [body.userId],
+    );
+  } catch (error) {
+    console.error("Could not update Hyperbeam room control.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
+    return NextResponse.json({ error: "Could not update browser control. Please try again." }, { status: 502 });
   }
 
   try {
