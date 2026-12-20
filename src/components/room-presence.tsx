@@ -2,6 +2,7 @@
 
 import Pusher, { type PresenceChannel } from "pusher-js";
 import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { isUserBadgeType, type UserBadgeType } from "@/lib/badge-types";
 import { isRecord } from "@/lib/validation";
 
 export type RoomMember = {
@@ -11,6 +12,7 @@ export type RoomMember = {
   isHost: boolean;
   browserUserId: string;
   canControl: boolean;
+  badgeType: UserBadgeType | null;
 };
 
 function readMember(value: unknown): RoomMember | null {
@@ -28,7 +30,8 @@ function readMember(value: unknown): RoomMember | null {
     (info.avatarUrl !== undefined && info.avatarUrl !== null && typeof info.avatarUrl !== "string") ||
     typeof info.isHost !== "boolean" ||
     typeof info.browserUserId !== "string" ||
-    typeof info.canControl !== "boolean"
+    typeof info.canControl !== "boolean" ||
+    (info.badgeType !== undefined && info.badgeType !== null && !isUserBadgeType(info.badgeType))
   ) {
     return null;
   }
@@ -40,6 +43,7 @@ function readMember(value: unknown): RoomMember | null {
     isHost: info.isHost,
     browserUserId: info.browserUserId,
     canControl: info.canControl,
+    badgeType: isUserBadgeType(info.badgeType) ? info.badgeType : null,
   };
 }
 
@@ -111,6 +115,23 @@ export function RoomPresence({
         currentMembers.map((member) =>
           member.id === memberId
             ? { ...member, canControl: enabled }
+            : member,
+        ),
+      );
+    });
+    channel.bind("user-badge-updated", (payload: unknown) => {
+      if (
+        !isRecord(payload) ||
+        typeof payload.userId !== "string" ||
+        (payload.badgeType !== null && !isUserBadgeType(payload.badgeType))
+      ) {
+        return;
+      }
+
+      onMembersChange((currentMembers) =>
+        currentMembers.map((member) =>
+          member.id === payload.userId
+            ? { ...member, badgeType: isUserBadgeType(payload.badgeType) ? payload.badgeType : null }
             : member,
         ),
       );

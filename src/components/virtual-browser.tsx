@@ -241,7 +241,7 @@ export function VirtualBrowser({
             <MousePointer2 size={16} />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-zinc-100">{room.name}</p>
+            <p className="truncate text-sm font-medium text-zinc-100">WeRaveParty</p>
             <p className="text-[11px] text-zinc-500">{isReady ? "Shared browser" : "Connecting browser…"}</p>
           </div>
         </div>

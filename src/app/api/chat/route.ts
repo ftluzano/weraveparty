@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { messageReactions, messages, profiles, roomNicknames, rooms } from "@/db/schema";
+import { getPublicBadgeType, getPublicBadgeTypes } from "@/lib/user-badge-data";
 import { getPusher } from "@/lib/pusher";
 import { hasRoomAccess } from "@/lib/room-access";
 import { getDisplayName, isRecord, isValidRoomId } from "@/lib/validation";
@@ -56,6 +57,7 @@ export async function GET(request: Request) {
     .where(eq(messages.roomId, roomId))
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(100);
+  const badgeTypes = await getPublicBadgeTypes(history.map((message) => message.userId));
 
   const reactionRows = history.length
     ? await db
@@ -84,6 +86,7 @@ export async function GET(request: Request) {
       userId: message.userId,
       username: message.username,
       avatarUrl: message.avatarUrl,
+      badgeType: badgeTypes.get(message.userId) ?? null,
       content: message.content,
       createdAt: message.createdAt.toISOString(),
       isMine: currentUserId !== null && message.userId === currentUserId,
@@ -169,6 +172,7 @@ export async function POST(request: Request) {
     }
   }
 
+  const badgeType = userId ? await getPublicBadgeType(memberId) : null;
   const createdAt = new Date();
   const message = {
     id: randomUUID(),
@@ -195,6 +199,7 @@ export async function POST(request: Request) {
       userId: message.userId,
       username: message.username,
       avatarUrl: message.avatarUrl,
+      badgeType,
       content: message.content,
       createdAt: createdAt.toISOString(),
       reactions: [],
@@ -214,7 +219,10 @@ export async function POST(request: Request) {
     {
       message: {
         id: message.id,
+        userId: message.userId,
         username: message.username,
+        avatarUrl: message.avatarUrl,
+        badgeType,
         content: message.content,
         createdAt: message.createdAt.toISOString(),
         isMine: true,

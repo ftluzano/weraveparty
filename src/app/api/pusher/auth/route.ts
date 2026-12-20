@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { profiles, roomNicknames, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getPublicBadgeType } from "@/lib/user-badge-data";
 import { getSafeProfileName, isValidRoomId } from "@/lib/validation";
 
 const isHyperbeamUserId = (value: string): boolean =>
@@ -101,6 +102,7 @@ export async function POST(request: Request) {
     }
 
     const pusher = getPusher();
+    const badgeType = userId ? await getPublicBadgeType(userId) : null;
     const authorization = presenceChannel
       ? getPresenceAuthorization(
           pusher,
@@ -111,6 +113,7 @@ export async function POST(request: Request) {
           avatarUrl,
           userId === room.hostId,
           typeof browserUserId === "string" ? browserUserId : null,
+          badgeType,
         )
       : pusher.authorizeChannel(socketId, channelName);
     return NextResponse.json(authorization);
@@ -131,6 +134,7 @@ function getPresenceAuthorization(
   avatarUrl: string | null,
   isHost: boolean,
   browserUserId: string | null,
+  badgeType: Awaited<ReturnType<typeof getPublicBadgeType>>,
 ) {
   if (!browserUserId) {
     throw new Error("A browser identity is required for room presence.");
@@ -143,6 +147,7 @@ function getPresenceAuthorization(
       isHost,
       browserUserId,
       canControl: isHost,
+      badgeType,
     },
   });
 }

@@ -14,6 +14,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { UserBadge } from "@/components/user-badge";
+import { isUserBadgeType, type UserBadgeType } from "@/lib/badge-types";
 import { isRecord } from "@/lib/validation";
 
 const reactionOptions = ["👍", "❤️", "😂", "😮", "😢", "🎉"] as const;
@@ -29,6 +31,7 @@ type ChatMessage = {
   userId: string;
   username: string;
   avatarUrl: string | null;
+  badgeType: UserBadgeType | null;
   content: string;
   createdAt: string;
   isMine: boolean;
@@ -64,6 +67,7 @@ function readChatMessage(value: unknown): ChatMessage | null {
     (value.userId !== undefined && typeof value.userId !== "string") ||
     typeof value.username !== "string" ||
     (value.avatarUrl !== undefined && value.avatarUrl !== null && typeof value.avatarUrl !== "string") ||
+    (value.badgeType !== undefined && value.badgeType !== null && !isUserBadgeType(value.badgeType)) ||
     typeof value.content !== "string" ||
     typeof value.createdAt !== "string"
   ) {
@@ -75,6 +79,7 @@ function readChatMessage(value: unknown): ChatMessage | null {
     userId: typeof value.userId === "string" ? value.userId : "",
     username: value.username,
     avatarUrl: typeof value.avatarUrl === "string" ? value.avatarUrl : null,
+    badgeType: isUserBadgeType(value.badgeType) ? value.badgeType : null,
     content: value.content,
     createdAt: value.createdAt,
     isMine: typeof value.isMine === "boolean" ? value.isMine : false,
@@ -196,6 +201,26 @@ export function ChatPanel({
     };
     channel.bind("profile-updated", updateMessageProfile);
     channel.bind("nickname-updated", updateMessageProfile);
+    channel.bind("user-badge-updated", (incoming: unknown) => {
+      if (
+        !isRecord(incoming) ||
+        typeof incoming.userId !== "string" ||
+        (incoming.badgeType !== null && !isUserBadgeType(incoming.badgeType))
+      ) {
+        return;
+      }
+
+      setMessages((current) =>
+        current.map((message) =>
+          message.userId === incoming.userId
+            ? {
+                ...message,
+                badgeType: isUserBadgeType(incoming.badgeType) ? incoming.badgeType : null,
+              }
+            : message,
+        ),
+      );
+    });
 
     async function loadHistory() {
       try {
@@ -387,9 +412,12 @@ export function ChatPanel({
                 ))}
               </div>
             )}
-            {!message.isMine && (
-              <p className="mb-1 ml-2 max-w-[85%] truncate text-[10px] font-medium text-zinc-400">
-                {message.username}
+            {(!message.isMine || message.badgeType) && (
+              <p className={`mb-1 flex max-w-[85%] items-center gap-1.5 truncate text-[10px] font-medium text-zinc-400 ${
+                message.isMine ? "mr-2 justify-end" : "ml-2"
+              }`}>
+                <span className="truncate">{message.username}</span>
+                <UserBadge badgeType={message.badgeType} />
               </p>
             )}
             <div className={`flex w-full items-end gap-2 ${message.isMine ? "flex-row-reverse" : ""}`}>

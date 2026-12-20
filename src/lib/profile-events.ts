@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { roomNicknames, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
+import type { VerificationBadge } from "@/lib/badge-types";
 
 export async function publishProfileUpdate(
   userId: string,
@@ -28,5 +29,25 @@ export async function publishProfileUpdate(
         { userId, name: nickname?.name ?? displayName, avatarUrl },
       );
     }),
+  );
+}
+
+export async function publishUserBadgeUpdate(
+  userId: string,
+  badgeType: VerificationBadge | null,
+) {
+  const activeRooms = await getDb()
+    .select({ id: rooms.id })
+    .from(rooms)
+    .where(eq(rooms.isActive, true));
+
+  await Promise.all(
+    activeRooms.map(({ id }) =>
+      getPusher().trigger(
+        [`private-room-${id}`, `presence-room-${id}`],
+        "user-badge-updated",
+        { userId, badgeType },
+      ),
+    ),
   );
 }

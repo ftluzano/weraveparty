@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type { VerificationBadge } from "@/lib/badge-types";
 
 export const rooms = sqliteTable("rooms", {
   id: text("id").primaryKey(),
@@ -46,6 +47,18 @@ export const profiles = sqliteTable(
     normalizedNameUnique: uniqueIndex("profiles_normalized_name_unique").on(table.normalizedName),
   }),
 );
+
+export const verificationRequests = sqliteTable("verification_requests", {
+  userId: text("user_id").primaryKey(),
+  requestedBadge: text("requested_badge").$type<VerificationBadge>().notNull(),
+  status: text("status").$type<"pending" | "approved" | "rejected">().notNull().default("pending"),
+  requestedAt: integer("requested_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  reviewedAt: integer("reviewed_at", { mode: "timestamp" }),
+  reviewedBy: text("reviewed_by"),
+  reapplyAt: integer("reapply_at", { mode: "timestamp" }),
+});
 
 export const roomNicknames = sqliteTable(
   "room_nicknames",

@@ -20,6 +20,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "@/components/chat-panel";
 import { ProfileSettings } from "@/components/profile-settings";
 import { RoomPresence, type RoomMember } from "@/components/room-presence";
+import { UserBadge } from "@/components/user-badge";
 import { VirtualBrowser } from "@/components/virtual-browser";
 import { isRecord } from "@/lib/validation";
 
@@ -499,7 +500,11 @@ export function RoomClient({ roomId }: { roomId: string }) {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-zinc-200">
-                      {member.name}{member.id === currentMemberId ? <span className="ml-1.5 text-[10px] text-zinc-500">(you)</span> : null}
+                      <span className="inline-flex max-w-full items-center gap-1.5">
+                        <span className="truncate">{member.name}</span>
+                        <UserBadge badgeType={member.badgeType} />
+                        {member.id === currentMemberId ? <span className="shrink-0 text-[10px] text-zinc-500">(you)</span> : null}
+                      </span>
                     </p>
                     <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
                       {member.isHost ? <><Shield size={11} className="text-amber-200" /> Host</> : member.canControl ? "Can control browser" : "Viewer"}

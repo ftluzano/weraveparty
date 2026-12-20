@@ -42,6 +42,8 @@ Hosts must enter a room name before creating a room and can choose public access
 
 Signed-in users can edit a unique account name and profile picture from Profile settings. Account names are limited to letters, numbers, and spaces and can be changed once every seven days. Room nicknames use the same character rule and can be changed twice in a rolling seven-day window. These limits are enforced by the API and database, not only by the UI.
 
+Signed-in users can request a self-attested Man or Woman verification badge from Profile settings. Set the server-only `ADMIN_CLERK_USER_ID` to the administrator's Clerk user ID (for example, `user_...`) in Vercel; the administrator can approve or reject pending requests there. Rejected users can reapply after 24 hours; approved badges appear beside names in chat and the participant list.
+
 Room creation is limited to two Hyperbeam sessions across the app. A capacity slot is reserved before Hyperbeam is called so simultaneous requests cannot exceed the limit. The lobby and room-creation check reconcile stale, empty rooms against Pusher presence; enable Pusher's `channel_vacated` webhook for immediate cleanup and point it to `https://weraveparty.me/api/pusher/webhook` (use your deployed app URL). The webhook signature is verified with the Pusher server credentials. The app checks live presence before deleting a room and calls Hyperbeam to delete the VM. Hyperbeam's configured five-minute offline timeout remains a fallback if VM deletion fails.
 
 Clerk continues to manage accounts and new-device sign-in. Enable email code or email-link sign-in in the Clerk Dashboard. Resend sends room-invitation emails from your verified domain; it is not a separate authentication system.
@@ -66,6 +68,7 @@ Add these values in **Vercel → Project → Settings → Environment Variables*
 ```text
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 CLERK_SECRET_KEY
+ADMIN_CLERK_USER_ID
 TURSO_DATABASE_URL
 TURSO_AUTH_TOKEN
 HYPERBEAM_API_KEY
@@ -84,7 +87,7 @@ Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CL
 
 If room creation reports `no such table: rooms`, the production Turso database has not been initialized. Put the production `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from Vercel in your local, git-ignored `.env.local`, then run `npm run db:push` from this project. The Drizzle config loads `.env.local` and applies the schema to that database; never commit or share the token.
 
-Run `npm run db:push` after deploying schema changes. The current schema adds `is_public` and `password_hash` columns to `rooms`, adds `avatar_url` to `messages`, and creates the `message_reactions`, `profiles`, `room_nicknames`, `nickname_change_limits`, and `room_capacity_slots` tables. If applying manually in the Turso SQL Console, run each statement only if that column/table does not already exist:
+Run `npm run db:push` after deploying schema changes. The current schema adds `is_public` and `password_hash` columns to `rooms`, adds `avatar_url` to `messages`, and creates the `message_reactions`, `profiles`, `verification_requests`, `room_nicknames`, `nickname_change_limits`, and `room_capacity_slots` tables. If applying manually in the Turso SQL Console, run each statement only if that column/table does not already exist:
 
 ```sql
 ALTER TABLE rooms ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1;
@@ -105,6 +108,16 @@ CREATE TABLE IF NOT EXISTS profiles (
   avatar_url TEXT,
   name_changed_at INTEGER,
   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE TABLE IF NOT EXISTS verification_requests (
+  user_id TEXT PRIMARY KEY,
+  requested_badge TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  requested_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  reviewed_at INTEGER,
+  reviewed_by TEXT,
+  reapply_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS room_nicknames (
@@ -148,6 +161,10 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 ├── package.json
 ├── postcss.config.mjs
 ├── public/
+│   ├── badges/
+│   │   ├── moderator.gif
+│   │   ├── verified-man.gif
+│   │   └── verified-woman.gif
 │   ├── werave-wordmark.png
 │   ├── werave-logo.png
 │   └── xmass.gif
@@ -161,6 +178,9 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   │   │   ├── pusher/webhook/route.ts
 │   │   │   ├── profile/route.ts
 │   │   │   ├── profile/avatar/route.ts
+│   │   │   ├── verification/
+│   │   │   │   ├── [userId]/route.ts
+│   │   │   │   └── route.ts
 │   │   │   └── rooms/
 │   │   │       ├── [roomId]/route.ts
 │   │   │       ├── [roomId]/nickname/route.ts
@@ -180,12 +200,15 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   │   ├── room-directory.tsx
 │   │   ├── room-presence.tsx
 │   │   ├── room-client.tsx
-│   │   └── virtual-browser.tsx
+│   │   ├── virtual-browser.tsx
+│   │   └── user-badge.tsx
 │   ├── db/
 │   │   ├── index.ts
 │   │   └── schema.ts
 │   ├── lib/
 │   │   ├── profile-events.ts
+│   │   ├── badge-types.ts
+│   │   ├── user-badge-data.ts
 │   │   ├── room-capacity.ts
 │   │   ├── pusher.ts
 │   │   ├── room-access.ts
