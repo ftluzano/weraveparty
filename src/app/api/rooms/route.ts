@@ -43,6 +43,7 @@ function getDatabaseErrorInfo(error: unknown) {
   let code: string | undefined;
   let missingRoomsTable = false;
   let schemaError = false;
+  const messages: string[] = [];
 
   for (let depth = 0; depth < 5 && isRecord(current); depth += 1) {
     if (!code && typeof current.code === "string") code = current.code;
@@ -52,13 +53,16 @@ function getDatabaseErrorInfo(error: unknown) {
     ) {
       missingRoomsTable = true;
     }
-    if (typeof current.message === "string" && /no such (table|column)/i.test(current.message)) {
-      schemaError = true;
+    if (typeof current.message === "string") {
+      messages.push(current.message.slice(0, 300));
+      if (/no such (table|column)/i.test(current.message)) {
+        schemaError = true;
+      }
     }
     current = current.cause;
   }
 
-  return { code: code ?? "UNKNOWN", missingRoomsTable, schemaError };
+  return { code: code ?? "UNKNOWN", missingRoomsTable, schemaError, messages };
 }
 
 async function releaseReservation(reservationId: string) {
@@ -241,6 +245,7 @@ export async function POST(request: Request) {
     console.error("Could not save the new room to Turso.", {
       code: databaseError.code,
       missingRoomsTable: databaseError.missingRoomsTable,
+      messages: databaseError.messages,
     });
     await deleteHyperbeamSession(apiKey, session.session_id);
     if (databaseError.missingRoomsTable) {
@@ -257,7 +262,12 @@ export async function POST(request: Request) {
         { status: 503 },
       );
     }
-    return NextResponse.json({ error: "Could not save the room. Please try again." }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: `Could not save the room (database error: ${databaseError.code}).`,
+      },
+      { status: 500 },
+    );
   }
 
   let reservationAttached = false;
