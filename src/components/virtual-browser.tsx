@@ -1,6 +1,6 @@
 "use client";
 
-import Hyperbeam from "@hyperbeam/iframe";
+import Hyperbeam from "@hyperbeam/web";
 import { Copy, LoaderCircle, Mail, MousePointer2 } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 

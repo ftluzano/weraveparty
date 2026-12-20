@@ -9,7 +9,7 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 3. Install dependencies:
 
    ```sh
-   npm install next@15 react@19 react-dom@19 @clerk/nextjs @libsql/client drizzle-orm @hyperbeam/iframe pusher pusher-js resend lucide-react
+   npm install next@15 react@19 react-dom@19 @clerk/nextjs @libsql/client drizzle-orm @hyperbeam/web pusher pusher-js resend lucide-react
    ```
 
 4. Install development dependencies:
