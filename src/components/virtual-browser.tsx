@@ -11,8 +11,6 @@ type RoomDetails = {
   adminToken?: string;
 };
 
-export type BrowserRoleUpdater = (browserUserId: string, enabled: boolean) => Promise<void>;
-
 async function readJsonResponse(response: Response): Promise<unknown> {
   const body = await response.text();
   if (!body) return null;
@@ -23,27 +21,29 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
-async function setBrowserControl(
-  client: Awaited<ReturnType<typeof Hyperbeam>>,
-  browserUserId: string,
-  enabled: boolean,
-): Promise<void> {
-  const updated = enabled
-    ? await client.addRoles([browserUserId], ["control"], false)
-    : await client.removeRoles([browserUserId], ["control"], false);
-  if (!updated) {
-    throw new Error("Hyperbeam did not confirm the browser control change.");
+async function setBrowserControl(roomId: string, browserUserId: string, enabled: boolean): Promise<void> {
+  const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: browserUserId, enabled }),
+  });
+  const payload = await readJsonResponse(response);
+  const message =
+    payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+      ? payload.error
+      : "Could not update browser control.";
+
+  if (!response.ok) {
+    throw new Error(message);
   }
 }
 
 export function VirtualBrowser({
   room,
   onBrowserUserId,
-  onRoleUpdaterReady,
 }: {
   room: RoomDetails;
   onBrowserUserId: (userId: string) => void;
-  onRoleUpdaterReady: (updater: BrowserRoleUpdater | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
@@ -89,16 +89,11 @@ export function VirtualBrowser({
         }
         clientRef.current = client;
         onBrowserUserId(client.userId);
-        onRoleUpdaterReady(
-          room.adminToken
-            ? (browserUserId, enabled) => setBrowserControl(client, browserUserId, enabled)
-            : null,
-        );
 
         if (room.adminToken) {
           setIsGrantingHostControl(true);
           try {
-            await setBrowserControl(client, client.userId, true);
+            await setBrowserControl(room.id, client.userId, true);
             if (!disposed) {
               setIsHostControlReady(true);
               setHostControlError("");
@@ -128,11 +123,10 @@ export function VirtualBrowser({
     void connect();
     return () => {
       disposed = true;
-      onRoleUpdaterReady(null);
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [onBrowserUserId, onRoleUpdaterReady, room.adminToken, room.embedUrl, room.id]);
+  }, [onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
 
   async function retryHostControl() {
     const client = clientRef.current;
@@ -141,7 +135,7 @@ export function VirtualBrowser({
     setIsGrantingHostControl(true);
     setHostControlError("");
     try {
-      await setBrowserControl(client, client.userId, true);
+      await setBrowserControl(room.id, client.userId, true);
       setIsHostControlReady(true);
     } catch (reason) {
       console.error("Could not grant the host browser control.", {
@@ -331,7 +325,7 @@ export function VirtualBrowser({
               </button>
             )}
             {fullscreenError && (
-              <p role="alert" className="absolute bottom-3 left-3 right-3 z-30 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100">
+              <p role="alert" className="pointer-events-none absolute bottom-3 left-3 right-3 z-30 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100">
                 {fullscreenError}
               </p>
             )}
@@ -346,14 +340,14 @@ export function VirtualBrowser({
             {hostControlError && room.adminToken && (
               <div
                 role="alert"
-                className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100 shadow-lg"
+                className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100 shadow-lg"
               >
                 <span>The browser loaded, but control permission failed: {hostControlError}</span>
                 <button
                   type="button"
                   onClick={() => void retryHostControl()}
                   disabled={isGrantingHostControl}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1.5 font-semibold hover:bg-white/15 disabled:opacity-50"
+                  className="pointer-events-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1.5 font-semibold hover:bg-white/15 disabled:opacity-50"
                 >
                   {isGrantingHostControl && <LoaderCircle size={12} className="animate-spin" />}
                   Retry
@@ -361,7 +355,7 @@ export function VirtualBrowser({
               </div>
             )}
             {error && (
-              <div role="alert" className="absolute bottom-3 left-3 right-3 rounded-lg border border-rose-400/20 bg-rose-950/80 px-3 py-2 text-xs text-rose-200">
+              <div role="alert" className="pointer-events-none absolute bottom-3 left-3 right-3 rounded-lg border border-rose-400/20 bg-rose-950/80 px-3 py-2 text-xs text-rose-200">
                 {error}
               </div>
             )}
