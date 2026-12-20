@@ -1,7 +1,7 @@
 "use client";
 
 import Hyperbeam from "@hyperbeam/web";
-import { Copy, LoaderCircle, Mail, MousePointer2 } from "lucide-react";
+import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2 } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 
 type RoomDetails = {
@@ -10,6 +10,8 @@ type RoomDetails = {
   embedUrl: string;
   adminToken?: string;
 };
+
+export type BrowserRoleUpdater = (browserUserId: string, enabled: boolean) => Promise<void>;
 
 async function readJsonResponse(response: Response): Promise<unknown> {
   const body = await response.text();
@@ -21,32 +23,33 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
-async function grantHostControl(roomId: string, browserUserId: string): Promise<void> {
-  const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId: browserUserId, enabled: true }),
-  });
-  const payload = await readJsonResponse(response);
-  if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-        ? payload.error
-        : "Could not enable host browser control.";
-    throw new Error(message);
+async function setBrowserControl(
+  client: Awaited<ReturnType<typeof Hyperbeam>>,
+  browserUserId: string,
+  enabled: boolean,
+): Promise<void> {
+  const updated = enabled
+    ? await client.addRoles([browserUserId], ["control"], false)
+    : await client.removeRoles([browserUserId], ["control"], false);
+  if (!updated) {
+    throw new Error("Hyperbeam did not confirm the browser control change.");
   }
 }
 
 export function VirtualBrowser({
   room,
   onBrowserUserId,
+  onRoleUpdaterReady,
 }: {
   room: RoomDetails;
   onBrowserUserId: (userId: string) => void;
+  onRoleUpdaterReady: (updater: BrowserRoleUpdater | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState("");
   const [isHostControlReady, setIsHostControlReady] = useState(false);
   const [isGrantingHostControl, setIsGrantingHostControl] = useState(false);
   const [hostControlError, setHostControlError] = useState("");
@@ -57,6 +60,16 @@ export function VirtualBrowser({
   const [inviteStatus, setInviteStatus] = useState("");
   const [inviteError, setInviteError] = useState("");
   const [isSendingInvite, setIsSendingInvite] = useState(false);
+  const browserStageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function syncFullscreenState() {
+      setIsFullscreen(document.fullscreenElement === browserStageRef.current);
+    }
+
+    document.addEventListener("fullscreenchange", syncFullscreenState);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreenState);
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -76,11 +89,16 @@ export function VirtualBrowser({
         }
         clientRef.current = client;
         onBrowserUserId(client.userId);
+        onRoleUpdaterReady(
+          room.adminToken
+            ? (browserUserId, enabled) => setBrowserControl(client, browserUserId, enabled)
+            : null,
+        );
 
         if (room.adminToken) {
           setIsGrantingHostControl(true);
           try {
-            await grantHostControl(room.id, client.userId);
+            await setBrowserControl(client, client.userId, true);
             if (!disposed) {
               setIsHostControlReady(true);
               setHostControlError("");
@@ -110,10 +128,11 @@ export function VirtualBrowser({
     void connect();
     return () => {
       disposed = true;
+      onRoleUpdaterReady(null);
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+  }, [onBrowserUserId, onRoleUpdaterReady, room.adminToken, room.embedUrl, room.id]);
 
   async function retryHostControl() {
     const client = clientRef.current;
@@ -122,7 +141,7 @@ export function VirtualBrowser({
     setIsGrantingHostControl(true);
     setHostControlError("");
     try {
-      await grantHostControl(room.id, client.userId);
+      await setBrowserControl(client, client.userId, true);
       setIsHostControlReady(true);
     } catch (reason) {
       console.error("Could not grant the host browser control.", {
@@ -144,6 +163,26 @@ export function VirtualBrowser({
     } catch (reason) {
       console.error("Could not copy the room invite link.", reason);
       setError("Could not access the clipboard. Copy the room URL from your browser.");
+    }
+  }
+
+  async function toggleFullscreen() {
+    const stage = browserStageRef.current;
+    if (!stage) return;
+
+    setFullscreenError("");
+    try {
+      if (document.fullscreenElement === stage) {
+        await document.exitFullscreen();
+      } else {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        await stage.requestFullscreen();
+      }
+    } catch (reason) {
+      console.error("Could not toggle browser fullscreen.", {
+        errorType: reason instanceof Error ? reason.name : "UnknownError",
+      });
+      setFullscreenError("Full screen is unavailable in this browser.");
     }
   }
 
@@ -225,6 +264,16 @@ export function VirtualBrowser({
               <span className="hidden sm:inline">Email invite</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={isFullscreen ? "Exit full screen" : "View browser full screen"}
+            title={isFullscreen ? "Exit full screen" : "View browser full screen"}
+            className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Expand size={14} />}
+            <span className="hidden sm:inline">{isFullscreen ? "Exit full screen" : "Full screen"}</span>
+          </button>
         </div>
       </div>
 
@@ -263,12 +312,29 @@ export function VirtualBrowser({
       )}
 
       <div className="relative flex min-h-[300px] flex-1 flex-col items-center bg-gradient-to-b from-[#1b2025] via-[#101418] to-[#272c32] px-2 pt-3 sm:px-5 sm:pt-4">
-        <div className="relative flex min-h-[260px] w-full flex-1 flex-col overflow-hidden rounded-t-[1.1rem] border border-white/15 bg-[#050607] shadow-[0_16px_45px_rgba(0,0,0,.4),inset_0_1px_0_rgba(255,255,255,.08)] sm:min-h-[380px]">
+        <div ref={browserStageRef} className="browser-fullscreen-stage relative flex min-h-[260px] w-full flex-1 flex-col overflow-hidden rounded-t-[1.1rem] border border-white/15 bg-[#050607] shadow-[0_16px_45px_rgba(0,0,0,.4),inset_0_1px_0_rgba(255,255,255,.08)] sm:min-h-[380px]">
           <div aria-hidden="true" className="grid h-3 shrink-0 place-items-center bg-[#08090b]">
             <span className="h-[3px] w-12 rounded-full bg-[#25292e]" />
           </div>
           <div className="relative min-h-0 flex-1 bg-black">
             <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+            {isFullscreen && (
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                aria-label="Exit full screen"
+                title="Exit full screen"
+                className="absolute right-3 top-3 z-30 inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 bg-black/75 px-3 text-xs font-medium text-white shadow-lg backdrop-blur hover:bg-black/90"
+              >
+                <Minimize2 size={15} />
+                <span>Exit</span>
+              </button>
+            )}
+            {fullscreenError && (
+              <p role="alert" className="absolute bottom-3 left-3 right-3 z-30 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100">
+                {fullscreenError}
+              </p>
+            )}
             {!isReady && !error && (
               <div className="absolute inset-0 grid place-items-center bg-[#0b0b0d]">
                 <div className="flex flex-col items-center gap-3 text-sm text-zinc-400">

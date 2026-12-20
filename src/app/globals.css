@@ -127,6 +127,20 @@ button {
   animation: room-sparkle-drift 28s linear infinite;
 }
 
+.browser-fullscreen-stage:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+
+.browser-fullscreen-stage:fullscreen > div:nth-child(2) {
+  min-height: 0;
+}
+
 .holiday-kicker {
   display: inline-flex;
   align-items: center;
