@@ -38,11 +38,11 @@ Public room links let anyone join without signing in. Private rooms require the 
 
 Nicknames are room-local. The People list shows active participants and identifies the host; only the host can grant or revoke browser control for individual viewers. Pusher presence authorization is handled by `/api/pusher/auth`.
 
-Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum eight characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
+Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum four characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
 
 Signed-in users can edit a unique account name and profile picture from Profile settings. Account names are limited to letters, numbers, and spaces and can be changed once every seven days. Room nicknames use the same character rule and can be changed twice in a rolling seven-day window. These limits are enforced by the API and database, not only by the UI.
 
-Room creation is limited to two Hyperbeam sessions across the app. A capacity slot is reserved before Hyperbeam is called so simultaneous requests cannot exceed the limit. Empty rooms are removed after the last participant leaves; enable Pusher's `channel_vacated` webhook and point it to `https://weraveparty.me/api/pusher/webhook` (use your deployed app URL). The webhook signature is verified with the Pusher server credentials. The app checks live presence before deleting a room and calls Hyperbeam to delete the VM. Hyperbeam's configured five-minute offline timeout remains a fallback if VM deletion fails.
+Room creation is limited to two Hyperbeam sessions across the app. A capacity slot is reserved before Hyperbeam is called so simultaneous requests cannot exceed the limit. The lobby and room-creation check reconcile stale, empty rooms against Pusher presence; enable Pusher's `channel_vacated` webhook for immediate cleanup and point it to `https://weraveparty.me/api/pusher/webhook` (use your deployed app URL). The webhook signature is verified with the Pusher server credentials. The app checks live presence before deleting a room and calls Hyperbeam to delete the VM. Hyperbeam's configured five-minute offline timeout remains a fallback if VM deletion fails.
 
 Clerk continues to manage accounts and new-device sign-in. Enable email code or email-link sign-in in the Clerk Dashboard. Resend sends room-invitation emails from your verified domain; it is not a separate authentication system.
 

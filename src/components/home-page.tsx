@@ -37,8 +37,8 @@ export function HomePage() {
       setCreateError("Room names must be 48 characters or fewer.");
       return;
     }
-    if (visibility === "private" && (roomPassword.length < 8 || roomPassword.length > 128)) {
-      setCreateError("Private room passwords must be between 8 and 128 characters.");
+    if (visibility === "private" && (roomPassword.length < 4 || roomPassword.length > 128)) {
+      setCreateError("Private room passwords must be between 4 and 128 characters.");
       return;
     }
 
@@ -254,10 +254,10 @@ export function HomePage() {
                         setRoomPassword(event.target.value);
                         setCreateError("");
                       }}
-                      minLength={8}
+                      minLength={4}
                       maxLength={128}
                       autoComplete="new-password"
-                      placeholder="At least 8 characters"
+                      placeholder="At least 4 characters"
                       required
                       className="holiday-input w-full rounded-lg px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-500"
                     />

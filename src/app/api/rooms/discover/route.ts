@@ -2,7 +2,23 @@ import { auth } from "@clerk/nextjs/server";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
+import { cleanupUnoccupiedRooms } from "@/lib/room-lifecycle";
 import { roomCapacitySlots, rooms } from "@/db/schema";
+import { isRecord } from "@/lib/validation";
+
+function isSchemaError(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 5 && isRecord(current); depth += 1) {
+    if (
+      typeof current.message === "string" &&
+      /no such (table|column)/i.test(current.message)
+    ) {
+      return true;
+    }
+    current = current.cause;
+  }
+  return false;
+}
 
 export async function GET() {
   const { userId } = await auth();
@@ -10,46 +26,63 @@ export async function GET() {
     return NextResponse.json({ error: "Sign in to browse rooms." }, { status: 401 });
   }
 
-  const db = getDb();
-  const activeRooms = await db
-    .select({
-      id: rooms.id,
-      name: rooms.name,
-      isPublic: rooms.isPublic,
-      createdAt: rooms.createdAt,
-    })
-    .from(rooms)
-    .where(eq(rooms.isActive, true))
-    .orderBy(desc(rooms.createdAt))
-    .limit(100);
-  const pendingReservations = await db
-    .select({ slot: roomCapacitySlots.slot })
-    .from(roomCapacitySlots)
-    .where(and(
-      isNull(roomCapacitySlots.roomId),
-      gt(roomCapacitySlots.reservationExpiresAt, new Date()),
-    ));
+  try {
+    await cleanupUnoccupiedRooms();
 
-  return NextResponse.json(
-    {
-      activeRoomCount: activeRooms.length,
-      pendingReservationCount: pendingReservations.length,
-      roomCapacityReached: activeRooms.length + pendingReservations.length >= 2,
-      publicRooms: activeRooms
-        .filter((room) => room.isPublic)
-        .map((room) => ({
-          id: room.id,
-          name: room.name,
-          createdAt: room.createdAt.toISOString(),
-        })),
-      privateRooms: activeRooms
-        .filter((room) => !room.isPublic)
-        .map((room) => ({
-          id: room.id,
-          name: room.name,
-          createdAt: room.createdAt.toISOString(),
-        })),
-    },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+    const db = getDb();
+    const activeRooms = await db
+      .select({
+        id: rooms.id,
+        name: rooms.name,
+        isPublic: rooms.isPublic,
+        createdAt: rooms.createdAt,
+      })
+      .from(rooms)
+      .where(eq(rooms.isActive, true))
+      .orderBy(desc(rooms.createdAt))
+      .limit(100);
+    const pendingReservations = await db
+      .select({ slot: roomCapacitySlots.slot })
+      .from(roomCapacitySlots)
+      .where(and(
+        isNull(roomCapacitySlots.roomId),
+        gt(roomCapacitySlots.reservationExpiresAt, new Date()),
+      ));
+
+    return NextResponse.json(
+      {
+        activeRoomCount: activeRooms.length,
+        pendingReservationCount: pendingReservations.length,
+        roomCapacityReached: activeRooms.length + pendingReservations.length >= 2,
+        publicRooms: activeRooms
+          .filter((room) => room.isPublic)
+          .map((room) => ({
+            id: room.id,
+            name: room.name,
+            createdAt: room.createdAt.toISOString(),
+          })),
+        privateRooms: activeRooms
+          .filter((room) => !room.isPublic)
+          .map((room) => ({
+            id: room.id,
+            name: room.name,
+            createdAt: room.createdAt.toISOString(),
+          })),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    console.error("Could not load rooms from Turso.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+      schemaError: isSchemaError(error),
+    });
+    return NextResponse.json(
+      {
+        error: isSchemaError(error)
+          ? "The Turso database schema is outdated. Apply the latest schema with npm run db:push."
+          : "Could not load rooms. Check the Turso and Pusher configuration, then try again.",
+      },
+      { status: 503 },
+    );
+  }
 }

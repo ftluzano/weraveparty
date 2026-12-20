@@ -2,11 +2,14 @@ import { and, eq, isNull, lte, or } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/db";
 import { roomCapacitySlots, rooms } from "@/db/schema";
+import { cleanupUnoccupiedRooms } from "@/lib/room-lifecycle";
 
 const ROOM_LIMIT = 2;
 const RESERVATION_LIFETIME_MS = 10 * 60 * 1000;
 
 export async function reserveRoomCapacity(): Promise<{ slot: number; reservationId: string } | null> {
+  await cleanupUnoccupiedRooms();
+
   const db = getDb();
   const activeRooms = await db
     .select({ id: rooms.id })

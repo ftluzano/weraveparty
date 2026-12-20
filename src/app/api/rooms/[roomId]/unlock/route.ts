@@ -29,11 +29,11 @@ export async function POST(
   if (
     !isRecord(body) ||
     typeof body.password !== "string" ||
-    body.password.length < 8 ||
+    body.password.length < 4 ||
     body.password.length > 128
   ) {
     return NextResponse.json(
-      { error: "Room passwords must be between 8 and 128 characters." },
+      { error: "Room passwords must be between 4 and 128 characters." },
       { status: 400 },
     );
   }

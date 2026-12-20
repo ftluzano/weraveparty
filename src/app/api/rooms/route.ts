@@ -42,6 +42,7 @@ function getDatabaseErrorInfo(error: unknown) {
   let current = error;
   let code: string | undefined;
   let missingRoomsTable = false;
+  let schemaError = false;
 
   for (let depth = 0; depth < 5 && isRecord(current); depth += 1) {
     if (!code && typeof current.code === "string") code = current.code;
@@ -51,10 +52,13 @@ function getDatabaseErrorInfo(error: unknown) {
     ) {
       missingRoomsTable = true;
     }
+    if (typeof current.message === "string" && /no such (table|column)/i.test(current.message)) {
+      schemaError = true;
+    }
     current = current.cause;
   }
 
-  return { code: code ?? "UNKNOWN", missingRoomsTable };
+  return { code: code ?? "UNKNOWN", missingRoomsTable, schemaError };
 }
 
 async function releaseReservation(reservationId: string) {
@@ -132,11 +136,11 @@ export async function POST(request: Request) {
   if (!isPublic) {
     if (
       typeof body.password !== "string" ||
-      body.password.length < 8 ||
+      body.password.length < 4 ||
       body.password.length > 128
     ) {
       return NextResponse.json(
-        { error: "Private room passwords must be between 8 and 128 characters." },
+        { error: "Private room passwords must be between 4 and 128 characters." },
         { status: 400 },
       );
     }
@@ -154,9 +158,18 @@ export async function POST(request: Request) {
   try {
     reservation = await reserveRoomCapacity();
   } catch (error) {
+    const databaseError = getDatabaseErrorInfo(error);
     console.error("Could not reserve room capacity.", {
       errorType: error instanceof Error ? error.name : "UnknownError",
+      code: databaseError.code,
+      schemaError: databaseError.schemaError,
     });
+    if (databaseError.schemaError) {
+      return NextResponse.json(
+        { error: "The Turso database schema is outdated. Apply the latest schema with npm run db:push." },
+        { status: 503 },
+      );
+    }
     return NextResponse.json({ error: "Could not check room capacity. Please try again." }, { status: 503 });
   }
   if (!reservation) {
@@ -235,6 +248,12 @@ export async function POST(request: Request) {
         {
           error: "The production database is missing its rooms table. Apply the Turso schema with npm run db:push, then try again.",
         },
+        { status: 503 },
+      );
+    }
+    if (databaseError.schemaError) {
+      return NextResponse.json(
+        { error: "The Turso database schema is outdated. Apply the latest schema with npm run db:push, then try again." },
         { status: 503 },
       );
     }
