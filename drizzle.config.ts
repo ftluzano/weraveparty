@@ -1,4 +1,7 @@
+import { loadEnvConfig } from "@next/env";
 import { defineConfig } from "drizzle-kit";
+
+loadEnvConfig(process.cwd());
 
 const url = process.env.TURSO_DATABASE_URL;
 

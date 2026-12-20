@@ -182,11 +182,15 @@ button {
 
 .showcase-card {
   border: 1px solid rgba(232, 210, 162, 0.15);
-  background:
-    radial-gradient(ellipse at 50% 56%, rgba(37, 104, 69, 0.36), transparent 52%),
-    radial-gradient(ellipse at 50% 100%, rgba(119, 44, 49, 0.16), transparent 60%),
-    linear-gradient(145deg, rgba(18, 31, 24, 0.92), rgba(11, 15, 13, 0.96));
+  background: linear-gradient(145deg, rgba(18, 31, 24, 0.92), rgba(11, 15, 13, 0.96));
   box-shadow: 0 28px 90px rgba(0, 0, 0, 0.35);
+}
+
+.showcase-stage {
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(37, 104, 69, 0.36), transparent 52%),
+    radial-gradient(ellipse at 50% 100%, rgba(119, 44, 49, 0.16), transparent 60%),
+    linear-gradient(145deg, #111b15, #0b100d 72%);
 }
 
 .showcase-sparkles {
@@ -199,42 +203,67 @@ button {
 }
 
 .showcase-halo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(78%, 280px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
   border: 1px solid rgba(225, 189, 112, 0.1);
-  background: radial-gradient(circle, rgba(220, 184, 104, 0.18), transparent 69%);
-  box-shadow: 0 0 70px rgba(76, 158, 107, 0.12);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(220, 184, 104, 0.16), transparent 69%);
+  box-shadow: 0 0 70px rgba(76, 158, 107, 0.14);
   animation: halo-pulse 5s ease-in-out infinite;
 }
 
 .showcase-tree {
+  position: absolute;
+  bottom: 3%;
+  left: 50%;
   width: auto;
-  height: clamp(180px, 30vw, 300px);
-  max-width: 76%;
+  height: 68%;
+  max-height: 230px;
+  max-width: 60%;
+  translate: -50% 0;
   object-fit: contain;
-  filter: drop-shadow(0 12px 32px rgba(222, 147, 223, 0.2));
+  object-position: center bottom;
+  filter: drop-shadow(0 12px 32px rgba(222, 147, 223, 0.24));
 }
 
-.showcase-light {
+.showcase-ornament {
+  position: absolute;
   z-index: 2;
-  width: 1.1rem;
-  height: 1.1rem;
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  width: 1.15rem;
+  height: 1.15rem;
+  border: 1px solid rgba(255, 255, 255, 0.48);
   border-radius: 50%;
-  box-shadow: 0 0 22px currentColor, inset -3px -3px 7px rgba(0, 0, 0, 0.28);
-  animation: light-float 5s ease-in-out infinite;
+  box-shadow: inset -4px -4px 8px rgba(0, 0, 0, 0.24), 0 0 20px currentColor;
+  transform-origin: 50% -1.15rem;
+  animation: ornament-sway 4.8s ease-in-out infinite;
 }
 
-.showcase-light-red {
+.showcase-ornament::before {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  width: 1px;
+  height: 1.15rem;
+  background: rgba(225, 189, 112, 0.38);
+  content: "";
+}
+
+.showcase-ornament-red {
   color: #d77870;
   background: #a94248;
 }
 
-.showcase-light-gold {
+.showcase-ornament-gold {
   color: #e8cd85;
   background: #d1aa5b;
   animation-delay: -1.7s;
 }
 
-.showcase-light-green {
+.showcase-ornament-green {
   color: #7cbd99;
   background: #438565;
   animation-delay: -3.1s;
@@ -292,15 +321,13 @@ button {
   }
 }
 
-@keyframes light-float {
+@keyframes ornament-sway {
   0%,
   100% {
-    transform: translateY(0);
-    box-shadow: 0 0 16px currentColor, inset -3px -3px 7px rgba(0, 0, 0, 0.28);
+    transform: rotate(-7deg);
   }
   50% {
-    transform: translateY(-12px);
-    box-shadow: 0 0 28px currentColor, inset -3px -3px 7px rgba(0, 0, 0, 0.28);
+    transform: rotate(7deg);
   }
 }
 

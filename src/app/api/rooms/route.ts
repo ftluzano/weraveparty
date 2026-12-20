@@ -31,6 +31,25 @@ function isHyperbeamSession(value: unknown): value is HyperbeamSession {
   }
 }
 
+function getDatabaseErrorInfo(error: unknown) {
+  let current = error;
+  let code: string | undefined;
+  let missingRoomsTable = false;
+
+  for (let depth = 0; depth < 5 && isRecord(current); depth += 1) {
+    if (!code && typeof current.code === "string") code = current.code;
+    if (
+      typeof current.message === "string" &&
+      /no such table:\s*rooms/i.test(current.message)
+    ) {
+      missingRoomsTable = true;
+    }
+    current = current.cause;
+  }
+
+  return { code: code ?? "UNKNOWN", missingRoomsTable };
+}
+
 export async function POST(request: Request) {
   const { userId } = await auth();
 
@@ -107,7 +126,11 @@ export async function POST(request: Request) {
       isActive: true,
     });
   } catch (error) {
-    console.error("Could not save the new room to Turso.", error);
+    const databaseError = getDatabaseErrorInfo(error);
+    console.error("Could not save the new room to Turso.", {
+      code: databaseError.code,
+      missingRoomsTable: databaseError.missingRoomsTable,
+    });
     try {
       const cleanup = await fetch(
         `https://engine.hyperbeam.com/v0/vm/${encodeURIComponent(session.session_id)}`,
@@ -124,7 +147,17 @@ export async function POST(request: Request) {
         });
       }
     } catch (cleanupError) {
-      console.error("Could not clean up the unpersisted Hyperbeam session.", cleanupError);
+      console.error("Could not clean up the unpersisted Hyperbeam session.", {
+        errorType: cleanupError instanceof Error ? cleanupError.name : "UnknownError",
+      });
+    }
+    if (databaseError.missingRoomsTable) {
+      return NextResponse.json(
+        {
+          error: "The production database is missing its rooms table. Apply the Turso schema with npm run db:push, then try again.",
+        },
+        { status: 503 },
+      );
     }
     return NextResponse.json({ error: "Could not save the room. Please try again." }, { status: 500 });
   }

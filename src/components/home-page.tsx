@@ -1,7 +1,7 @@
 "use client";
 
 import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
-import { ArrowDown, ArrowRight, Gift, Link2, LoaderCircle } from "lucide-react";
+import { ArrowDown, ArrowRight, Gift, Link2, LoaderCircle, Snowflake } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -116,90 +116,104 @@ export function HomePage() {
         <div className="mt-8 grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
           <div className="animate-enter mx-auto w-full max-w-lg text-center">
             <div className="flex flex-col justify-center gap-3 sm:flex-row">
-                {isSignedIn ? (
-                  <button
-                    onClick={createRoom}
-                    disabled={isCreating}
-                    className="holiday-button-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold disabled:cursor-wait disabled:opacity-70"
-                  >
-                    {isCreating ? <LoaderCircle size={18} className="animate-spin" /> : <Gift size={18} />}
-                    {isCreating ? "Preparing your room…" : "Create a room"}
-                    {!isCreating && <ArrowRight size={17} />}
-                </button>
-                ) : (
-                  <SignInButton mode="modal">
-                    <button className="holiday-button-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold">
-                      <Gift size={18} />
-                      Sign in to host
-                      <ArrowRight size={17} />
-                    </button>
-                  </SignInButton>
-                )}
-                <a
-                  href="#join"
-                  className="holiday-button-quiet inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-medium"
+              {isSignedIn ? (
+                <button
+                  onClick={createRoom}
+                  disabled={isCreating}
+                  className="holiday-button-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold disabled:cursor-wait disabled:opacity-70"
                 >
-                  Join a room
-                  <ArrowDown size={16} />
-                </a>
+                  {isCreating ? <LoaderCircle size={18} className="animate-spin" /> : <Gift size={18} />}
+                  {isCreating ? "Preparing your room…" : "Create a room"}
+                  {!isCreating && <ArrowRight size={17} />}
+                </button>
+              ) : (
+                <SignInButton mode="modal">
+                  <button className="holiday-button-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold">
+                    <Gift size={18} />
+                    Sign in to host
+                    <ArrowRight size={17} />
+                  </button>
+                </SignInButton>
+              )}
+              <a
+                href="#join"
+                className="holiday-button-quiet inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-medium"
+              >
+                Join a room
+                <ArrowDown size={16} />
+              </a>
             </div>
 
             {isSignedIn && (
-                <label className="mx-auto mt-4 block max-w-sm">
-                  <span className="sr-only">Optional room name</span>
-                  <input
-                    value={roomName}
-                    onChange={(event) => setRoomName(event.target.value)}
-                    maxLength={48}
-                    placeholder="Room name (optional)"
-                    className="holiday-input w-full rounded-lg px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-500"
-                  />
-                </label>
+              <label className="mx-auto mt-4 block max-w-sm">
+                <span className="sr-only">Optional room name</span>
+                <input
+                  value={roomName}
+                  onChange={(event) => setRoomName(event.target.value)}
+                  maxLength={48}
+                  placeholder="Room name (optional)"
+                  className="holiday-input w-full rounded-lg px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-500"
+                />
+              </label>
             )}
 
             <form id="join" onSubmit={joinRoom} className="mx-auto mt-8 max-w-md scroll-mt-24 text-left">
-                <label htmlFor="room-link" className="mb-2 block text-sm font-medium text-zinc-300">
-                  Join with an invite
-                </label>
-                <div className="holiday-input-wrap flex gap-2 rounded-xl p-1.5">
-                  <div className="flex min-w-0 flex-1 items-center gap-2 pl-2.5 text-zinc-500">
-                    <Link2 size={17} className="shrink-0" />
-                    <input
-                      id="room-link"
-                      value={joinValue}
-                      onChange={(event) => setJoinValue(event.target.value)}
-                      placeholder="Paste room link or ID"
-                      className="min-w-0 flex-1 bg-transparent py-2 text-sm text-white outline-none placeholder:text-zinc-500"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="holiday-button-quiet rounded-lg px-4 py-2 text-sm font-semibold"
-                  >
-                    Join
-                  </button>
+              <label htmlFor="room-link" className="mb-2 block text-sm font-medium text-zinc-300">
+                Join with an invite
+              </label>
+              <div className="holiday-input-wrap flex gap-2 rounded-xl p-1.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2 pl-2.5 text-zinc-500">
+                  <Link2 size={17} className="shrink-0" />
+                  <input
+                    id="room-link"
+                    value={joinValue}
+                    onChange={(event) => setJoinValue(event.target.value)}
+                    placeholder="Paste room link or ID"
+                    className="min-w-0 flex-1 bg-transparent py-2 text-sm text-white outline-none placeholder:text-zinc-500"
+                  />
                 </div>
-                {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
+                <button
+                  type="submit"
+                  className="holiday-button-quiet rounded-lg px-4 py-2 text-sm font-semibold"
+                >
+                  Join
+                </button>
+              </div>
+              {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
             </form>
           </div>
 
           <div
             aria-hidden="true"
-            className="animate-enter showcase-card relative mx-auto grid aspect-[1.32] w-full max-w-lg place-items-center overflow-hidden rounded-[1.75rem]"
+            className="animate-enter showcase-card relative mx-auto flex aspect-[1.32] w-full max-w-lg flex-col overflow-hidden rounded-[1.75rem]"
           >
-            <div className="showcase-sparkles absolute inset-0" />
-            <div className="showcase-halo absolute h-[72%] aspect-square rounded-full" />
-            <span className="showcase-light showcase-light-red absolute left-[18%] top-[25%]" />
-            <span className="showcase-light showcase-light-gold absolute right-[19%] top-[31%]" />
-            <span className="showcase-light showcase-light-green absolute bottom-[23%] right-[22%]" />
-            <Image
-              src="/xmass.gif"
-              alt=""
-              width={300}
-              height={360}
-              unoptimized
-              className="showcase-tree relative z-10"
-            />
+            <div className="showcase-topbar relative z-20 flex min-h-10 shrink-0 items-center justify-between border-b border-white/[.08] px-4">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-[#d66b66]" />
+                <span className="h-2 w-2 rounded-full bg-[#d7b867]" />
+                <span className="h-2 w-2 rounded-full bg-[#62a685]" />
+              </div>
+              <span className="text-[10px] font-medium uppercase tracking-[.2em] text-zinc-500">
+                WeRaveParty
+              </span>
+              <Snowflake size={15} className="text-amber-200/70" />
+            </div>
+
+            <div className="showcase-stage relative mx-3 mb-3 mt-2 min-h-0 flex-1 overflow-hidden rounded-[1.2rem]">
+              <div className="showcase-sparkles absolute inset-0" />
+              <div className="showcase-halo" />
+              <span className="showcase-ornament showcase-ornament-red absolute left-[14%] top-[17%]" />
+              <span className="showcase-ornament showcase-ornament-gold absolute right-[17%] top-[25%]" />
+              <span className="showcase-ornament showcase-ornament-green absolute bottom-[16%] right-[21%]" />
+              <Image
+                src="/xmass.gif"
+                alt=""
+                width={300}
+                height={360}
+                unoptimized
+                className="showcase-tree"
+              />
+            </div>
           </div>
         </div>
       </section>

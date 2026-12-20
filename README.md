@@ -74,6 +74,8 @@ NEXT_PUBLIC_PUSHER_CLUSTER
 
 Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CLUSTER`) and browser (`NEXT_PUBLIC_PUSHER_KEY`, `NEXT_PUBLIC_PUSHER_CLUSTER`) variables. Keep secret keys private; only the `NEXT_PUBLIC_*` values are exposed to the browser. Before the first deployment, run `npm run db:push` against the production Turso database.
 
+If room creation reports `no such table: rooms`, the production Turso database has not been initialized. Put the production `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from Vercel in your local, git-ignored `.env.local`, then run `npm run db:push` from this project. The Drizzle config loads `.env.local` and applies the schema to that database; never commit or share the token.
+
 Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resend, set `RESEND_FROM_EMAIL` to `WeRaveParty <invites@weraveparty.me>`, and keep `RESEND_API_KEY` secret. For Clerk sign-in emails through Resend, use the Resend SMTP credentials in Clerk's custom SMTP settings if available for your instance; otherwise Clerk's built-in delivery still handles sign-in.
 
 ## Project layout
