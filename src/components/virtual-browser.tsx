@@ -11,6 +11,8 @@ type RoomDetails = {
   adminToken?: string;
 };
 
+export type BrowserControlSetter = (browserUserId: string, enabled: boolean) => Promise<void>;
+
 async function readJsonResponse(response: Response): Promise<unknown> {
   const body = await response.text();
   if (!body) return null;
@@ -21,28 +23,26 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
-async function grantHostControl(roomId: string, browserUserId: string): Promise<void> {
-  const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId: browserUserId, enabled: true }),
+async function setBrowserControl(
+  client: Awaited<ReturnType<typeof Hyperbeam>>,
+  browserUserId: string,
+  enabled: boolean,
+): Promise<void> {
+  await client.setPermissions(browserUserId, {
+    priority: enabled ? 1 : 0,
+    idle_timeout: 0,
+    control_disabled: !enabled,
   });
-  const payload = await readJsonResponse(response);
-  if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-        ? payload.error
-        : "Could not enable host browser control.";
-    throw new Error(message);
-  }
 }
 
 export function VirtualBrowser({
   room,
   onBrowserUserId,
+  onControlReady,
 }: {
   room: RoomDetails;
   onBrowserUserId: (userId: string) => void;
+  onControlReady: (setter: BrowserControlSetter | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
@@ -76,11 +76,16 @@ export function VirtualBrowser({
         }
         clientRef.current = client;
         onBrowserUserId(client.userId);
+        onControlReady(
+          room.adminToken
+            ? (browserUserId, enabled) => setBrowserControl(client, browserUserId, enabled)
+            : null,
+        );
 
         if (room.adminToken) {
           setIsGrantingHostControl(true);
           try {
-            await grantHostControl(room.id, client.userId);
+            await setBrowserControl(client, client.userId, true);
             if (!disposed) {
               setIsHostControlReady(true);
               setHostControlError("");
@@ -110,10 +115,11 @@ export function VirtualBrowser({
     void connect();
     return () => {
       disposed = true;
+      onControlReady(null);
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+  }, [onBrowserUserId, onControlReady, room.adminToken, room.embedUrl, room.id]);
 
   async function retryHostControl() {
     const client = clientRef.current;
@@ -122,7 +128,7 @@ export function VirtualBrowser({
     setIsGrantingHostControl(true);
     setHostControlError("");
     try {
-      await grantHostControl(room.id, client.userId);
+      await setBrowserControl(client, client.userId, true);
       setIsHostControlReady(true);
     } catch (reason) {
       console.error("Could not grant the host browser control.", {

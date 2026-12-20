@@ -392,7 +392,7 @@ export function ChatPanel({
                 {message.username}
               </p>
             )}
-            <div className={`flex items-end gap-2 ${message.isMine ? "flex-row-reverse" : ""}`}>
+            <div className={`flex w-full items-end gap-2 ${message.isMine ? "flex-row-reverse" : ""}`}>
               {!message.isMine && (
                 <span
                   role="img"
@@ -407,7 +407,7 @@ export function ChatPanel({
                   {!message.avatarUrl && message.username.slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <div className="relative max-w-[90%] sm:max-w-[86%]">
+              <div className="relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%]">
               <div
                 onDoubleClick={() => openReactionPicker(message.id)}
                 onPointerDown={(event) => startLongPress(event, message.id)}
@@ -425,7 +425,7 @@ export function ChatPanel({
                 }`}
               >
                 <p className="whitespace-pre-wrap break-words">{message.content}</p>
-                <time className={`mt-1 block text-right text-[9px] ${message.isMine ? "text-blue-100/75" : "text-zinc-400"}`}>
+                <time className={`mt-1 block whitespace-nowrap text-right text-[9px] ${message.isMine ? "text-blue-100/75" : "text-zinc-400"}`}>
                   {formatTime(message.createdAt)}
                 </time>
                 </div>

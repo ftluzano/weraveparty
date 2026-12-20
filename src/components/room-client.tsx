@@ -16,11 +16,11 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatPanel } from "@/components/chat-panel";
 import { ProfileSettings } from "@/components/profile-settings";
 import { RoomPresence, type RoomMember } from "@/components/room-presence";
-import { VirtualBrowser } from "@/components/virtual-browser";
+import { VirtualBrowser, type BrowserControlSetter } from "@/components/virtual-browser";
 import { isRecord } from "@/lib/validation";
 
 type RoomDetails = {
@@ -59,6 +59,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [nicknameChangesLeft, setNicknameChangesLeft] = useState(2);
   const [nicknameNextChangeAt, setNicknameNextChangeAt] = useState<string | null>(null);
   const [browserUserId, setBrowserUserId] = useState("");
+  const browserControlRef = useRef<BrowserControlSetter | null>(null);
   const [members, setMembers] = useState<RoomMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
@@ -72,6 +73,9 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [controlError, setControlError] = useState("");
   const [error, setError] = useState("");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const handleBrowserControlReady = useCallback((setter: BrowserControlSetter | null) => {
+    browserControlRef.current = setter;
+  }, []);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -292,11 +296,16 @@ export function RoomClient({ roomId }: { roomId: string }) {
     setUpdatingMemberId(member.id);
     setControlError("");
     try {
+      const setBrowserControl = browserControlRef.current;
+      if (!setBrowserControl) {
+        throw new Error("Browser control is still connecting. Please try again.");
+      }
+      await setBrowserControl(member.browserUserId, enabled);
+
       const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/control`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userId: member.browserUserId,
           memberId: member.id,
           enabled,
         }),
@@ -541,7 +550,11 @@ export function RoomClient({ roomId }: { roomId: string }) {
       </header>
 
       <div className="relative z-10 mx-auto grid w-full max-w-[1700px] flex-1 gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:p-5 xl:grid-cols-[minmax(0,1fr)_390px]">
-        <VirtualBrowser room={room} onBrowserUserId={setBrowserUserId} />
+        <VirtualBrowser
+          room={room}
+          onBrowserUserId={setBrowserUserId}
+          onControlReady={handleBrowserControlReady}
+        />
 
         <aside className="room-chat-surface flex min-h-[480px] flex-col overflow-hidden rounded-2xl border border-emerald-100/15 shadow-[0_24px_70px_rgba(0,0,0,.3)] lg:min-h-0 lg:max-h-[calc(100vh-7.5rem)]">
           <div className="relative z-10 flex min-h-14 items-center justify-between border-b border-white/[.08] px-4">
