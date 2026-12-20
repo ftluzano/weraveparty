@@ -50,11 +50,13 @@ button {
     radial-gradient(ellipse at 12% 2%, rgba(147, 46, 54, 0.16), transparent 34rem),
     radial-gradient(ellipse at 86% 22%, rgba(30, 94, 65, 0.18), transparent 38rem),
     linear-gradient(180deg, #080b0a 0%, #0b100d 54%, #080b0a 100%);
+  background-size: 150% 150%;
+  animation: ambient-shift 22s ease-in-out infinite alternate;
 }
 
 .winter-snow {
   position: fixed;
-  z-index: 20;
+  z-index: 1;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
@@ -66,11 +68,12 @@ button {
   inset: -35% 0 0;
   content: "";
   background-repeat: repeat;
-  animation: snowfall 24s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(255, 246, 220, 0.5));
+  animation: snowfall 24s linear infinite, snow-glint 3s ease-in-out infinite alternate;
 }
 
 .winter-snow::before {
-  opacity: 0.26;
+  opacity: 0.38;
   background-image:
     radial-gradient(2px 2px at 24px 36px, rgba(255, 255, 255, 0.8) 98%, transparent),
     radial-gradient(1.5px 1.5px at 120px 100px, rgba(236, 221, 185, 0.7) 98%, transparent),
@@ -79,13 +82,13 @@ button {
 }
 
 .winter-snow::after {
-  opacity: 0.16;
+  opacity: 0.25;
   background-image:
     radial-gradient(2px 2px at 60px 48px, rgba(255, 255, 255, 0.8) 98%, transparent),
     radial-gradient(1px 1px at 170px 138px, rgba(237, 204, 139, 0.7) 98%, transparent);
   background-size: 340px 310px;
-  animation-duration: 34s;
-  animation-delay: -12s;
+  animation-duration: 34s, 4s;
+  animation-delay: -12s, -1.5s;
 }
 
 .holiday-kicker {
@@ -177,96 +180,77 @@ button {
   box-shadow: 0 0 0 3px rgba(225, 189, 112, 0.08);
 }
 
-.holiday-preview {
+.showcase-card {
   border: 1px solid rgba(232, 210, 162, 0.15);
-  background: linear-gradient(145deg, rgba(18, 31, 24, 0.98), rgba(11, 15, 13, 0.98));
-  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.45);
-}
-
-.holiday-stage {
   background:
-    radial-gradient(ellipse at 50% 45%, rgba(37, 104, 69, 0.44), transparent 50%),
-    radial-gradient(ellipse at 50% 100%, rgba(119, 44, 49, 0.17), transparent 60%),
-    linear-gradient(145deg, #111b15, #0b100d 72%);
+    radial-gradient(ellipse at 50% 56%, rgba(37, 104, 69, 0.36), transparent 52%),
+    radial-gradient(ellipse at 50% 100%, rgba(119, 44, 49, 0.16), transparent 60%),
+    linear-gradient(145deg, rgba(18, 31, 24, 0.92), rgba(11, 15, 13, 0.96));
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.35);
 }
 
-.holiday-tree-halo {
-  border: 1px solid rgba(225, 189, 112, 0.08);
-  background: radial-gradient(circle, rgba(220, 184, 104, 0.1), transparent 69%);
+.showcase-sparkles {
+  background-image:
+    radial-gradient(1.5px 1.5px at 24px 36px, rgba(255, 255, 255, 0.9) 98%, transparent),
+    radial-gradient(2px 2px at 120px 100px, rgba(236, 221, 185, 0.85) 98%, transparent),
+    radial-gradient(1px 1px at 200px 170px, rgba(255, 255, 255, 0.8) 98%, transparent);
+  background-size: 210px 190px;
+  animation: sparkle-drift 12s linear infinite, snow-glint 3s ease-in-out infinite alternate;
+}
+
+.showcase-halo {
+  border: 1px solid rgba(225, 189, 112, 0.1);
+  background: radial-gradient(circle, rgba(220, 184, 104, 0.18), transparent 69%);
+  box-shadow: 0 0 70px rgba(76, 158, 107, 0.12);
   animation: halo-pulse 5s ease-in-out infinite;
 }
 
-.holiday-tree-gif {
-  display: block;
+.showcase-tree {
   width: auto;
-  height: clamp(150px, 40vw, 280px);
-  max-width: 90%;
-  border-radius: 0.75rem;
+  height: clamp(180px, 30vw, 300px);
+  max-width: 76%;
   object-fit: contain;
+  filter: drop-shadow(0 12px 32px rgba(222, 147, 223, 0.2));
 }
 
-.holiday-ornament {
-  width: 1.15rem;
-  height: 1.15rem;
-  border: 1px solid rgba(255, 255, 255, 0.38);
+.showcase-light {
+  z-index: 2;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1px solid rgba(255, 255, 255, 0.55);
   border-radius: 50%;
-  box-shadow: inset -4px -4px 8px rgba(0, 0, 0, 0.24), 0 0 20px currentColor;
-  animation: ornament-sway 4.8s ease-in-out infinite;
+  box-shadow: 0 0 22px currentColor, inset -3px -3px 7px rgba(0, 0, 0, 0.28);
+  animation: light-float 5s ease-in-out infinite;
 }
 
-.holiday-ornament::before {
-  position: absolute;
-  bottom: calc(100% + 1px);
-  left: 50%;
-  width: 1px;
-  height: 1.15rem;
-  background: rgba(225, 189, 112, 0.38);
-  content: "";
-}
-
-.holiday-ornament-red {
+.showcase-light-red {
   color: #d77870;
   background: #a94248;
 }
 
-.holiday-ornament-gold {
+.showcase-light-gold {
   color: #e8cd85;
   background: #d1aa5b;
-  animation-delay: -1.6s;
+  animation-delay: -1.7s;
 }
 
-.holiday-ornament-green {
+.showcase-light-green {
   color: #7cbd99;
   background: #438565;
-  animation-delay: -2.7s;
-}
-
-.holiday-avatar {
-  color: #122018;
-}
-
-.holiday-avatar-1 {
-  background: #d7b877;
-}
-
-.holiday-avatar-2 {
-  background: #b96c67;
-}
-
-.holiday-avatar-3 {
-  background: #75a885;
-}
-
-.holiday-avatar-4 {
-  background: #d4d0c0;
+  animation-delay: -3.1s;
 }
 
 .animate-enter {
   animation: enter-up 700ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
-.animate-enter-delayed {
-  animation: enter-up 850ms 120ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+@keyframes ambient-shift {
+  from {
+    background-position: 0% 0%, 100% 0%, 0% 0%;
+  }
+  to {
+    background-position: 30% 25%, 70% 70%, 0% 0%;
+  }
 }
 
 @keyframes snowfall {
@@ -278,24 +262,21 @@ button {
   }
 }
 
-@keyframes enter-up {
+@keyframes snow-glint {
   from {
-    opacity: 0;
-    transform: translate3d(0, 16px, 0);
+    opacity: 0.22;
   }
   to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    opacity: 0.72;
   }
 }
 
-@keyframes ornament-sway {
-  0%,
-  100% {
-    transform: rotate(-7deg);
+@keyframes sparkle-drift {
+  from {
+    background-position: 0 0;
   }
-  50% {
-    transform: rotate(7deg);
+  to {
+    background-position: 210px 190px;
   }
 }
 
@@ -308,6 +289,29 @@ button {
   50% {
     opacity: 1;
     transform: scale(1.04);
+  }
+}
+
+@keyframes light-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    box-shadow: 0 0 16px currentColor, inset -3px -3px 7px rgba(0, 0, 0, 0.28);
+  }
+  50% {
+    transform: translateY(-12px);
+    box-shadow: 0 0 28px currentColor, inset -3px -3px 7px rgba(0, 0, 0, 0.28);
+  }
+}
+
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 

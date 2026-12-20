@@ -84,7 +84,6 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 ├── .gitignore
 ├── eslint.config.mjs
 ├── drizzle.config.ts
-├── middleware.ts
 ├── next.config.ts
 ├── package.json
 ├── postcss.config.mjs
@@ -93,6 +92,7 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   ├── werave-logo.png
 │   └── xmass.gif
 ├── src/
+│   ├── middleware.ts
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── chat/route.ts
