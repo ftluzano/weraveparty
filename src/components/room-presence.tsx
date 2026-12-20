@@ -7,6 +7,7 @@ import { isRecord } from "@/lib/validation";
 export type RoomMember = {
   id: string;
   name: string;
+  avatarUrl: string | null;
   isHost: boolean;
   browserUserId: string;
   canControl: boolean;
@@ -24,6 +25,7 @@ function readMember(value: unknown): RoomMember | null {
   const info = value.info;
   if (
     typeof info.name !== "string" ||
+    (info.avatarUrl !== undefined && info.avatarUrl !== null && typeof info.avatarUrl !== "string") ||
     typeof info.isHost !== "boolean" ||
     typeof info.browserUserId !== "string" ||
     typeof info.canControl !== "boolean"
@@ -34,6 +36,7 @@ function readMember(value: unknown): RoomMember | null {
   return {
     id: value.id,
     name: info.name,
+    avatarUrl: typeof info.avatarUrl === "string" ? info.avatarUrl : null,
     isHost: info.isHost,
     browserUserId: info.browserUserId,
     canControl: info.canControl,
@@ -112,6 +115,30 @@ export function RoomPresence({
         ),
       );
     });
+    const updateMemberProfile = (payload: unknown) => {
+      if (
+        !isRecord(payload) ||
+        typeof payload.userId !== "string" ||
+        typeof payload.name !== "string" ||
+        (payload.avatarUrl !== null && typeof payload.avatarUrl !== "string")
+      ) {
+        return;
+      }
+      const { userId, name, avatarUrl } = payload;
+      onMembersChange((currentMembers) =>
+        currentMembers.map((member) =>
+          member.id === userId
+            ? {
+                ...member,
+                name,
+                avatarUrl: typeof avatarUrl === "string" ? avatarUrl : null,
+              }
+            : member,
+        ),
+      );
+    };
+    channel.bind("profile-updated", updateMemberProfile);
+    channel.bind("nickname-updated", updateMemberProfile);
 
     return () => {
       channel.unbind_all();

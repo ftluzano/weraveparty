@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { messageReactions, messages, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
+import { hasRoomAccess } from "@/lib/room-access";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
 const reactionOptions = ["👍", "❤️", "😂", "😮", "😢", "🎉"] as const;
@@ -44,12 +45,23 @@ export async function POST(request: Request) {
 
   const db = getDb();
   const [room] = await db
-    .select({ id: rooms.id, isActive: rooms.isActive })
+    .select({
+      id: rooms.id,
+      hostId: rooms.hostId,
+      isPublic: rooms.isPublic,
+      isActive: rooms.isActive,
+    })
     .from(rooms)
     .where(eq(rooms.id, body.roomId))
     .limit(1);
   if (!room || !room.isActive) {
     return NextResponse.json({ error: "Room not found." }, { status: 404 });
+  }
+  if (!hasRoomAccess(request, room, userId)) {
+    return NextResponse.json(
+      { error: "Enter the password to access this private room.", code: "PASSWORD_REQUIRED" },
+      { status: 423 },
+    );
   }
 
   const [message] = await db
@@ -105,7 +117,7 @@ export async function POST(request: Request) {
     const reactions = [...counts.entries()].map(([emoji, count]) => ({ emoji, count }));
 
     try {
-      await getPusher().trigger(`room-${room.id}`, "new-reaction", {
+      await getPusher().trigger(`private-room-${room.id}`, "new-reaction", {
         messageId: message.id,
         reactions,
       });

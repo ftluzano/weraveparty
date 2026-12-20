@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const rooms = sqliteTable("rooms", {
   id: text("id").primaryKey(),
@@ -9,6 +9,8 @@ export const rooms = sqliteTable("rooms", {
   hyperbeamEmbedUrl: text("hyperbeam_embed_url").notNull(),
   hyperbeamAdminToken: text("hyperbeam_admin_token").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  isPublic: integer("is_public", { mode: "boolean" }).notNull().default(true),
+  passwordHash: text("password_hash"),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
@@ -21,11 +23,71 @@ export const messages = sqliteTable("messages", {
     .references(() => rooms.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull(),
   username: text("username").notNull(),
+  avatarUrl: text("avatar_url"),
   content: text("content").notNull(),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
 });
+
+export const profiles = sqliteTable(
+  "profiles",
+  {
+    userId: text("user_id").primaryKey(),
+    displayName: text("display_name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    avatarUrl: text("avatar_url"),
+    nameChangedAt: integer("name_changed_at", { mode: "timestamp" }),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    normalizedNameUnique: uniqueIndex("profiles_normalized_name_unique").on(table.normalizedName),
+  }),
+);
+
+export const roomNicknames = sqliteTable(
+  "room_nicknames",
+  {
+    roomId: text("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    isCustom: integer("is_custom", { mode: "boolean" }).notNull().default(false),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.roomId, table.userId] }),
+    roomNameUnique: uniqueIndex("room_nicknames_room_name_unique").on(
+      table.roomId,
+      table.normalizedName,
+    ),
+  }),
+);
+
+export const nicknameChangeLimits = sqliteTable("nickname_change_limits", {
+  userId: text("user_id").primaryKey(),
+  windowStartedAt: integer("window_started_at", { mode: "timestamp" }).notNull(),
+  changesCount: integer("changes_count").notNull(),
+});
+
+export const roomCapacitySlots = sqliteTable(
+  "room_capacity_slots",
+  {
+    slot: integer("slot").primaryKey(),
+    roomId: text("room_id").references(() => rooms.id, { onDelete: "cascade" }),
+    reservationId: text("reservation_id").unique(),
+    reservationExpiresAt: integer("reservation_expires_at", { mode: "timestamp" }),
+  },
+  (table) => ({
+    roomUnique: uniqueIndex("room_capacity_slots_room_unique").on(table.roomId),
+  }),
+);
 
 export const messageReactions = sqliteTable(
   "message_reactions",
@@ -43,6 +105,7 @@ export const messageReactions = sqliteTable(
 
 export const roomsRelations = relations(rooms, ({ many }) => ({
   messages: many(messages),
+  nicknames: many(roomNicknames),
 }));
 
 export const messagesRelations = relations(messages, ({ one, many }) => ({
@@ -57,5 +120,12 @@ export const messageReactionsRelations = relations(messageReactions, ({ one }) =
   message: one(messages, {
     fields: [messageReactions.messageId],
     references: [messages.id],
+  }),
+}));
+
+export const roomNicknamesRelations = relations(roomNicknames, ({ one }) => ({
+  room: one(rooms, {
+    fields: [roomNicknames.roomId],
+    references: [rooms.id],
   }),
 }));

@@ -21,6 +21,22 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
+async function grantHostControl(roomId: string, browserUserId: string): Promise<void> {
+  const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: browserUserId, enabled: true }),
+  });
+  const payload = await readJsonResponse(response);
+  if (!response.ok) {
+    const message =
+      payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+        ? payload.error
+        : "Could not enable host browser control.";
+    throw new Error(message);
+  }
+}
+
 export function VirtualBrowser({
   room,
   onBrowserUserId,
@@ -31,6 +47,9 @@ export function VirtualBrowser({
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [isHostControlReady, setIsHostControlReady] = useState(false);
+  const [isGrantingHostControl, setIsGrantingHostControl] = useState(false);
+  const [hostControlError, setHostControlError] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [showEmailInvite, setShowEmailInvite] = useState(false);
@@ -59,17 +78,24 @@ export function VirtualBrowser({
         onBrowserUserId(client.userId);
 
         if (room.adminToken) {
+          setIsGrantingHostControl(true);
           try {
-            await client.setPermissions(client.userId, {
-              priority: 10,
-              idle_timeout: 0,
-              control_disabled: false,
-            });
+            await grantHostControl(room.id, client.userId);
+            if (!disposed) {
+              setIsHostControlReady(true);
+              setHostControlError("");
+            }
           } catch (reason) {
             console.error("Could not grant the host browser control.", {
               errorType: reason instanceof Error ? reason.name : "UnknownError",
             });
-            setError("The browser is open, but host control could not be enabled.");
+            if (!disposed) {
+              setHostControlError(
+                reason instanceof Error ? reason.message : "Could not enable host browser control.",
+              );
+            }
+          } finally {
+            if (!disposed) setIsGrantingHostControl(false);
           }
         }
         if (!disposed) setIsReady(true);
@@ -87,7 +113,28 @@ export function VirtualBrowser({
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [onBrowserUserId, room.adminToken, room.embedUrl]);
+  }, [onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+
+  async function retryHostControl() {
+    const client = clientRef.current;
+    if (!client || !room.adminToken || isGrantingHostControl) return;
+
+    setIsGrantingHostControl(true);
+    setHostControlError("");
+    try {
+      await grantHostControl(room.id, client.userId);
+      setIsHostControlReady(true);
+    } catch (reason) {
+      console.error("Could not grant the host browser control.", {
+        errorType: reason instanceof Error ? reason.name : "UnknownError",
+      });
+      setHostControlError(
+        reason instanceof Error ? reason.message : "Could not enable host browser control.",
+      );
+    } finally {
+      setIsGrantingHostControl(false);
+    }
+  }
 
   async function copyInvite() {
     try {
@@ -146,9 +193,13 @@ export function VirtualBrowser({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {room.adminToken && (
-            <span className="inline-flex h-9 items-center gap-2 rounded-lg border border-emerald-200/10 bg-emerald-900/20 px-3 text-xs font-medium text-emerald-100">
-              <MousePointer2 size={14} />
-              <span className="hidden sm:inline">Host control</span>
+            <span className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium ${
+              isHostControlReady
+                ? "border-emerald-200/10 bg-emerald-900/20 text-emerald-100"
+                : "border-amber-200/10 bg-amber-900/20 text-amber-100"
+            }`}>
+              {isGrantingHostControl ? <LoaderCircle size={14} className="animate-spin" /> : <MousePointer2 size={14} />}
+              <span className="hidden sm:inline">{isHostControlReady ? "Host control active" : "Enabling control…"}</span>
             </span>
           )}
           <button
@@ -224,6 +275,23 @@ export function VirtualBrowser({
                   <LoaderCircle size={24} className="animate-spin text-accent" />
                   Starting the shared browser…
                 </div>
+              </div>
+            )}
+            {hostControlError && room.adminToken && (
+              <div
+                role="alert"
+                className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100 shadow-lg"
+              >
+                <span>The browser loaded, but control permission failed: {hostControlError}</span>
+                <button
+                  type="button"
+                  onClick={() => void retryHostControl()}
+                  disabled={isGrantingHostControl}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1.5 font-semibold hover:bg-white/15 disabled:opacity-50"
+                >
+                  {isGrantingHostControl && <LoaderCircle size={12} className="animate-spin" />}
+                  Retry
+                </button>
               </div>
             )}
             {error && (

@@ -1,10 +1,11 @@
 import { auth } from "@clerk/nextjs/server";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { messageReactions, messages, rooms } from "@/db/schema";
+import { messageReactions, messages, profiles, roomNicknames, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
+import { hasRoomAccess } from "@/lib/room-access";
 import { getDisplayName, isRecord, isValidRoomId } from "@/lib/validation";
 
 const isValidGuestId = (value: string | null): value is string =>
@@ -22,13 +23,24 @@ export async function GET(request: Request) {
   const currentUserId = userId ?? (isValidGuestId(guestId) ? `guest-${guestId}` : null);
   const db = getDb();
   const [room] = await db
-    .select({ id: rooms.id })
+    .select({
+      id: rooms.id,
+      hostId: rooms.hostId,
+      isPublic: rooms.isPublic,
+      isActive: rooms.isActive,
+    })
     .from(rooms)
     .where(eq(rooms.id, roomId))
     .limit(1);
 
-  if (!room) {
+  if (!room || !room.isActive) {
     return NextResponse.json({ error: "Room not found." }, { status: 404 });
+  }
+  if (!hasRoomAccess(request, room, userId)) {
+    return NextResponse.json(
+      { error: "Enter the password to access this private room.", code: "PASSWORD_REQUIRED" },
+      { status: 423 },
+    );
   }
 
   const history = await db
@@ -36,6 +48,7 @@ export async function GET(request: Request) {
       id: messages.id,
       userId: messages.userId,
       username: messages.username,
+      avatarUrl: messages.avatarUrl,
       content: messages.content,
       createdAt: messages.createdAt,
     })
@@ -68,7 +81,9 @@ export async function GET(request: Request) {
   return NextResponse.json({
     messages: history.reverse().map((message) => ({
       id: message.id,
+      userId: message.userId,
       username: message.username,
+      avatarUrl: message.avatarUrl,
       content: message.content,
       createdAt: message.createdAt.toISOString(),
       isMine: currentUserId !== null && message.userId === currentUserId,
@@ -103,31 +118,64 @@ export async function POST(request: Request) {
   }
 
   const { userId } = await auth();
-  const displayName = getDisplayName(body.username);
+  const requestedName = getDisplayName(body.username);
   const guestId = typeof body.guestId === "string" && isValidGuestId(body.guestId)
     ? body.guestId
     : null;
-  if (!userId && (!displayName || !guestId)) {
+  if (!userId && (!requestedName || !guestId)) {
     return NextResponse.json({ error: "Guests must provide a display name and guest identity." }, { status: 400 });
   }
 
   const db = getDb();
   const [room] = await db
-    .select({ id: rooms.id })
+    .select({
+      id: rooms.id,
+      hostId: rooms.hostId,
+      isPublic: rooms.isPublic,
+      isActive: rooms.isActive,
+    })
     .from(rooms)
     .where(eq(rooms.id, body.roomId))
     .limit(1);
 
-  if (!room) {
+  if (!room || !room.isActive) {
     return NextResponse.json({ error: "Room not found." }, { status: 404 });
+  }
+  if (!hasRoomAccess(request, room, userId)) {
+    return NextResponse.json(
+      { error: "Enter the password to access this private room.", code: "PASSWORD_REQUIRED" },
+      { status: 423 },
+    );
+  }
+
+  const memberId = userId ?? `guest-${guestId}`;
+  let displayName = requestedName ?? "Member";
+  let avatarUrl: string | null = null;
+  const [nickname] = await db
+    .select({ name: roomNicknames.name })
+    .from(roomNicknames)
+    .where(and(eq(roomNicknames.roomId, room.id), eq(roomNicknames.userId, memberId)))
+    .limit(1);
+  if (nickname) displayName = nickname.name;
+  if (userId) {
+    const [profile] = await db
+      .select({ displayName: profiles.displayName, avatarUrl: profiles.avatarUrl })
+      .from(profiles)
+      .where(eq(profiles.userId, userId))
+      .limit(1);
+    if (profile) {
+      if (!nickname) displayName = profile.displayName;
+      avatarUrl = profile.avatarUrl;
+    }
   }
 
   const createdAt = new Date();
   const message = {
     id: randomUUID(),
     roomId: room.id,
-    userId: userId ?? `guest-${guestId}`,
-    username: displayName ?? "Member",
+    userId: memberId,
+    username: displayName,
+    avatarUrl,
     content,
     createdAt,
   };
@@ -142,9 +190,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    await getPusher().trigger(`room-${room.id}`, "new-message", {
+    await getPusher().trigger(`private-room-${room.id}`, "new-message", {
       id: message.id,
+      userId: message.userId,
       username: message.username,
+      avatarUrl: message.avatarUrl,
       content: message.content,
       createdAt: createdAt.toISOString(),
       reactions: [],

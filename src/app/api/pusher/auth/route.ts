@@ -1,10 +1,11 @@
 import { auth } from "@clerk/nextjs/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { rooms } from "@/db/schema";
+import { profiles, roomNicknames, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
-import { getDisplayName, isValidRoomId } from "@/lib/validation";
+import { hasRoomAccess } from "@/lib/room-access";
+import { getSafeProfileName, isValidRoomId } from "@/lib/validation";
 
 const isHyperbeamUserId = (value: string): boolean =>
   /^[A-Za-z0-9_-]{1,200}$/.test(value);
@@ -22,18 +23,27 @@ export async function POST(request: Request) {
   const roomId = formData.get("roomId");
   const browserUserId = formData.get("browserUserId");
   const guestId = formData.get("guestId");
-  const name = getDisplayName(formData.get("name")) ?? "Guest";
+  const requestedName = getSafeProfileName(formData.get("name")) ?? "Guest";
 
   if (
     typeof socketId !== "string" ||
     !/^\d+\.\d+$/.test(socketId) ||
     typeof roomId !== "string" ||
     !isValidRoomId(roomId) ||
-    channelName !== `presence-room-${roomId}` ||
-    typeof browserUserId !== "string" ||
-    !isHyperbeamUserId(browserUserId)
+    typeof channelName !== "string"
   ) {
     return NextResponse.json({ error: "Invalid room presence details." }, { status: 400 });
+  }
+  const presenceChannel = channelName === `presence-room-${roomId}`;
+  const chatChannel = channelName === `private-room-${roomId}`;
+  if (!presenceChannel && !chatChannel) {
+    return NextResponse.json({ error: "Invalid room channel." }, { status: 400 });
+  }
+  if (
+    presenceChannel &&
+    (typeof browserUserId !== "string" || !isHyperbeamUserId(browserUserId))
+  ) {
+    return NextResponse.json({ error: "A valid browser identity is required." }, { status: 400 });
   }
 
   const { userId } = await auth();
@@ -49,8 +59,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A guest identity is required." }, { status: 400 });
   }
 
-  const [room] = await getDb()
-    .select({ hostId: rooms.hostId, isActive: rooms.isActive })
+  const db = getDb();
+  const [room] = await db
+    .select({
+      id: rooms.id,
+      hostId: rooms.hostId,
+      isPublic: rooms.isPublic,
+      isActive: rooms.isActive,
+    })
     .from(rooms)
     .where(eq(rooms.id, roomId))
     .limit(1);
@@ -58,26 +74,75 @@ export async function POST(request: Request) {
   if (!room || !room.isActive) {
     return NextResponse.json({ error: "Room not found." }, { status: 404 });
   }
+  if (!hasRoomAccess(request, room, userId)) {
+    return NextResponse.json(
+      { error: "Enter the password to access this private room.", code: "PASSWORD_REQUIRED" },
+      { status: 423 },
+    );
+  }
 
   try {
-    const authorization = getPusher().authorizeChannel(
-      socketId,
-      channelName,
-      {
-        user_id: memberId,
-        user_info: {
+    let name = requestedName;
+    let avatarUrl: string | null = null;
+    if (presenceChannel) {
+      const [nickname] = await db
+        .select({ name: roomNicknames.name })
+        .from(roomNicknames)
+        .where(and(eq(roomNicknames.roomId, room.id), eq(roomNicknames.userId, memberId)))
+        .limit(1);
+      const [profile] = userId
+        ? await db.select({ displayName: profiles.displayName, avatarUrl: profiles.avatarUrl })
+            .from(profiles)
+            .where(eq(profiles.userId, userId))
+            .limit(1)
+        : [];
+      name = nickname?.name ?? profile?.displayName ?? requestedName;
+      avatarUrl = profile?.avatarUrl ?? null;
+    }
+
+    const pusher = getPusher();
+    const authorization = presenceChannel
+      ? getPresenceAuthorization(
+          pusher,
+          socketId,
+          channelName,
+          memberId,
           name,
-          isHost: userId === room.hostId,
-          browserUserId,
-          canControl: userId === room.hostId,
-        },
-      },
-    );
+          avatarUrl,
+          userId === room.hostId,
+          typeof browserUserId === "string" ? browserUserId : null,
+        )
+      : pusher.authorizeChannel(socketId, channelName);
     return NextResponse.json(authorization);
   } catch (error) {
-    console.error("Could not authorize room presence.", {
+    console.error("Could not authorize a room channel.", {
       errorType: error instanceof Error ? error.name : "UnknownError",
     });
-    return NextResponse.json({ error: "Could not join the room participant list." }, { status: 500 });
+    return NextResponse.json({ error: "Could not join this room channel." }, { status: 500 });
   }
+}
+
+function getPresenceAuthorization(
+  pusher: ReturnType<typeof getPusher>,
+  socketId: string,
+  channelName: string,
+  memberId: string,
+  name: string,
+  avatarUrl: string | null,
+  isHost: boolean,
+  browserUserId: string | null,
+) {
+  if (!browserUserId) {
+    throw new Error("A browser identity is required for room presence.");
+  }
+  return pusher.authorizeChannel(socketId, channelName, {
+    user_id: memberId,
+    user_info: {
+      name,
+      avatarUrl,
+      isHost,
+      browserUserId,
+      canControl: isHost,
+    },
+  });
 }

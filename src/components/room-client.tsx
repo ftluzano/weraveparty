@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   Clock3,
+  LockKeyhole,
   LoaderCircle,
   MessageCircle,
   Radio,
@@ -17,8 +18,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "@/components/chat-panel";
+import { ProfileSettings } from "@/components/profile-settings";
 import { RoomPresence, type RoomMember } from "@/components/room-presence";
 import { VirtualBrowser } from "@/components/virtual-browser";
+import { isRecord } from "@/lib/validation";
 
 type RoomDetails = {
   id: string;
@@ -50,9 +53,18 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [displayName, setDisplayName] = useState("Guest");
   const [nicknameDraft, setNicknameDraft] = useState("");
   const [guestId, setGuestId] = useState("");
+  const [nicknameLoaded, setNicknameLoaded] = useState(false);
+  const [nicknameError, setNicknameError] = useState("");
+  const [isSavingNickname, setIsSavingNickname] = useState(false);
+  const [nicknameChangesLeft, setNicknameChangesLeft] = useState(2);
+  const [nicknameNextChangeAt, setNicknameNextChangeAt] = useState<string | null>(null);
   const [browserUserId, setBrowserUserId] = useState("");
   const [members, setMembers] = useState<RoomMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
+  const [roomPassword, setRoomPassword] = useState("");
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState("");
   const [isPeopleOpen, setIsPeopleOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [updatingMemberId, setUpdatingMemberId] = useState("");
@@ -68,7 +80,15 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }, [isLoaded, roomId, user?.fullName, user?.username]);
 
   useEffect(() => {
-    setGuestId(crypto.randomUUID());
+    const storageKey = `weraveparty_guest_${roomId}`;
+    const savedId = window.localStorage.getItem(storageKey);
+    if (savedId && /^[A-Za-z0-9_-]{16,64}$/.test(savedId)) {
+      setGuestId(savedId);
+      return;
+    }
+    const newId = crypto.randomUUID();
+    window.localStorage.setItem(storageKey, newId);
+    setGuestId(newId);
   }, [roomId]);
 
   useEffect(() => {
@@ -78,6 +98,19 @@ export function RoomClient({ roomId }: { roomId: string }) {
       try {
         const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, { cache: "no-store" });
         const payload: unknown = await readJsonResponse(response);
+        if (
+          !response.ok &&
+          payload &&
+          typeof payload === "object" &&
+          "code" in payload &&
+          payload.code === "PASSWORD_REQUIRED"
+        ) {
+          if (!cancelled) {
+            setIsLocked(true);
+            setError("");
+          }
+          return;
+        }
         if (
           !response.ok ||
           !payload ||
@@ -104,7 +137,10 @@ export function RoomClient({ roomId }: { roomId: string }) {
             ? { adminToken: payload.adminToken }
             : {}),
         };
-        if (!cancelled) setRoom(roomDetails);
+        if (!cancelled) {
+          setRoom(roomDetails);
+          setIsLocked(false);
+        }
       } catch (reason) {
         if (!cancelled) setError(reason instanceof Error ? reason.message : "This room could not be found.");
       } finally {
@@ -117,6 +153,53 @@ export function RoomClient({ roomId }: { roomId: string }) {
       cancelled = true;
     };
   }, [roomId]);
+
+  useEffect(() => {
+    if (!room || !guestId) return;
+    let cancelled = false;
+    setNicknameLoaded(false);
+    const query = new URLSearchParams({
+      guestId,
+      name: displayName,
+    });
+
+    void fetch(`/api/rooms/${encodeURIComponent(room.id)}/nickname?${query.toString()}`, { cache: "no-store" })
+      .then(async (response) => {
+        const payload: unknown = await readJsonResponse(response);
+        if (
+          !response.ok ||
+          !isRecord(payload) ||
+          typeof payload.name !== "string"
+        ) {
+          const message =
+            isRecord(payload) && typeof payload.error === "string"
+              ? payload.error
+              : "Could not load your room nickname.";
+          throw new Error(message);
+        }
+        return payload;
+      })
+      .then((payload) => {
+        if (cancelled) return;
+        if (typeof payload.name === "string") {
+          setDisplayName(payload.name);
+          setNicknameDraft(payload.name);
+        }
+        setNicknameChangesLeft(typeof payload.changesLeft === "number" ? payload.changesLeft : 2);
+        setNicknameNextChangeAt(typeof payload.nextChangeAt === "string" ? payload.nextChangeAt : null);
+        setNicknameError("");
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setNicknameError(reason instanceof Error ? reason.message : "Could not load your room nickname.");
+      })
+      .finally(() => {
+        if (!cancelled) setNicknameLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [displayName, guestId, room]);
 
   useEffect(() => {
     if (!room) return;
@@ -141,12 +224,66 @@ export function RoomClient({ roomId }: { roomId: string }) {
     [members],
   );
 
-  function saveNickname(event: FormEvent<HTMLFormElement>) {
+  async function saveNickname(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSavingNickname) return;
     const nextName = nicknameDraft.trim().replace(/\s+/g, " ");
     if (!nextName || nextName.length > 40) return;
-    setDisplayName(nextName);
-    setIsSettingsOpen(false);
+    setNicknameError("");
+    setIsSavingNickname(true);
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/nickname`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guestId, name: nextName }),
+      });
+      const payload: unknown = await readJsonResponse(response);
+      if (!response.ok || !isRecord(payload) || typeof payload.name !== "string") {
+        const message =
+          isRecord(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "Could not save your nickname.";
+        throw new Error(message);
+      }
+      setDisplayName(payload.name);
+      setNicknameDraft(payload.name);
+      setNicknameChangesLeft(typeof payload.changesLeft === "number" ? payload.changesLeft : nicknameChangesLeft);
+      setNicknameNextChangeAt(typeof payload.nextChangeAt === "string" ? payload.nextChangeAt : null);
+      setIsSettingsOpen(false);
+    } catch (reason) {
+      setNicknameError(reason instanceof Error ? reason.message : "Could not save your nickname.");
+    } finally {
+      setIsSavingNickname(false);
+    }
+  }
+
+  async function unlockRoom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isUnlocking) return;
+
+    setUnlockError("");
+    setIsUnlocking(true);
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/unlock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: roomPassword }),
+      });
+      const payload = await readJsonResponse(response);
+      if (!response.ok) {
+        const message =
+          payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+            ? payload.error
+            : "Could not unlock this room.";
+        throw new Error(message);
+      }
+
+      window.location.reload();
+    } catch (reason) {
+      setUnlockError(reason instanceof Error ? reason.message : "Could not unlock this room.");
+    } finally {
+      setIsUnlocking(false);
+    }
   }
 
   async function updateMemberControl(member: RoomMember, enabled: boolean) {
@@ -195,6 +332,41 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }
 
   if (!room) {
+    if (isLocked) {
+      return (
+        <main className="room-holiday-backdrop relative grid min-h-screen place-items-center overflow-hidden px-5 text-white">
+          <div aria-hidden="true" className="winter-snow" />
+          <form onSubmit={unlockRoom} className="relative z-10 w-full max-w-sm rounded-2xl border border-white/10 bg-[#101512]/90 p-6 shadow-2xl backdrop-blur-xl">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-amber-100/20 bg-amber-100/[.07] text-amber-100">
+              <LockKeyhole size={20} />
+            </span>
+            <h1 className="mt-4 text-center text-xl font-semibold">Private room</h1>
+            <p className="mt-2 text-center text-sm leading-6 text-zinc-400">Enter the room password to join.</p>
+            <label htmlFor="private-room-password" className="mb-2 mt-5 block text-xs font-medium text-zinc-300">Password</label>
+            <input
+              id="private-room-password"
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              required
+              maxLength={128}
+              value={roomPassword}
+              onChange={(event) => {
+                setRoomPassword(event.target.value);
+                setUnlockError("");
+              }}
+              className="holiday-input w-full rounded-lg px-3 py-2.5 text-sm text-white outline-none"
+            />
+            {unlockError && <p role="alert" className="mt-2 text-xs text-rose-300">{unlockError}</p>}
+            <button type="submit" disabled={isUnlocking} className="holiday-button-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-wait disabled:opacity-70">
+              {isUnlocking && <LoaderCircle size={15} className="animate-spin" />}
+              Unlock room
+            </button>
+            <Link href="/" className="mt-4 block text-center text-xs text-zinc-500 transition hover:text-zinc-300">Back to rooms</Link>
+          </form>
+        </main>
+      );
+    }
     return (
       <main className="grid min-h-screen place-items-center bg-ink px-5 text-center text-white">
         <div className="max-w-sm">
@@ -214,7 +386,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   return (
     <main className="room-holiday-backdrop relative isolate flex min-h-screen flex-col overflow-hidden text-white">
       <div aria-hidden="true" className="winter-snow" />
-      {browserUserId && guestId && (
+      {browserUserId && guestId && nicknameLoaded && (
         <RoomPresence
           roomId={room.id}
           guestId={guestId}
@@ -286,6 +458,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           >
             <Settings size={16} />
           </button>
+          {user?.id && <ProfileSettings compact />}
         </div>
 
         {isPeopleOpen && (
@@ -312,8 +485,17 @@ export function RoomClient({ roomId }: { roomId: string }) {
             <ul className="max-h-72 overflow-y-auto p-2">
               {sortedMembers.map((member) => (
                 <li key={member.id} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-white/[.03]">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[.06] text-xs font-semibold text-zinc-200">
-                    {member.name.slice(0, 1).toUpperCase()}
+                  <span
+                    role="img"
+                    aria-label={`${member.name}'s profile picture`}
+                    className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full border border-white/10 bg-white/[.06] text-xs font-semibold text-zinc-200"
+                    style={member.avatarUrl ? {
+                      backgroundImage: `url("${member.avatarUrl}")`,
+                      backgroundPosition: "center",
+                      backgroundSize: "cover",
+                    } : undefined}
+                  >
+                    {!member.avatarUrl && member.name.slice(0, 1).toUpperCase()}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-zinc-200">
@@ -404,7 +586,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
                 <X size={16} />
               </button>
             </div>
-            <form onSubmit={saveNickname} className="mt-5">
+            <form onSubmit={(event) => void saveNickname(event)} className="mt-5">
               <label htmlFor="room-nickname" className="mb-2 block text-xs font-medium text-zinc-300">Nickname</label>
               <input
                 id="room-nickname"
@@ -416,6 +598,13 @@ export function RoomClient({ roomId }: { roomId: string }) {
                 className="holiday-input w-full rounded-lg px-3 py-2.5 text-sm text-white outline-none"
               />
               <p className="mt-1.5 text-[11px] text-zinc-500">This name is used for chat and the participant list in this room.</p>
+              <p className="mt-1.5 text-[11px] text-zinc-500">
+                Nickname changes left this week: {nicknameChangesLeft} of 2.
+                {nicknameNextChangeAt
+                  ? ` Available again ${new Date(nicknameNextChangeAt).toLocaleDateString()}.`
+                  : ""}
+              </p>
+              {nicknameError && <p role="alert" className="mt-2 text-xs text-rose-300">{nicknameError}</p>}
 
               <div className="mt-5 rounded-xl border border-white/[.07] bg-black/10 p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -448,11 +637,11 @@ export function RoomClient({ roomId }: { roomId: string }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={!nicknameDraft.trim()}
+                  disabled={!nicknameDraft.trim() || nicknameChangesLeft === 0 || isSavingNickname}
                   className="holiday-button-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Check size={14} />
-                  Save nickname
+                  {isSavingNickname ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
+                  {isSavingNickname ? "Saving…" : "Save nickname"}
                 </button>
               </div>
             </form>

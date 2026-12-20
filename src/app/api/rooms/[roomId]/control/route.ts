@@ -62,8 +62,9 @@ export async function POST(
     !isRecord(body) ||
     typeof body.userId !== "string" ||
     !/^[A-Za-z0-9_-]{1,200}$/.test(body.userId) ||
-    typeof body.memberId !== "string" ||
-    !/^[A-Za-z0-9_-]{1,128}$/.test(body.memberId) ||
+    (body.memberId !== undefined &&
+      (typeof body.memberId !== "string" ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(body.memberId))) ||
     typeof body.enabled !== "boolean"
   ) {
     return NextResponse.json({ error: "A participant and control state are required." }, { status: 400 });
@@ -81,7 +82,8 @@ export async function POST(
   if (room.hostId !== userId) {
     return NextResponse.json({ error: "Only the room host can change browser control." }, { status: 403 });
   }
-  if (body.memberId === userId) {
+  const memberId = typeof body.memberId === "string" ? body.memberId : userId;
+  if (memberId === userId && !body.enabled) {
     return NextResponse.json({ error: "The host's browser control cannot be revoked." }, { status: 400 });
   }
 
@@ -110,7 +112,7 @@ export async function POST(
 
   try {
     await getPusher().trigger(`presence-room-${roomId}`, "room-control-updated", {
-      memberId: body.memberId,
+      memberId,
       enabled: body.enabled,
     });
   } catch (error) {
@@ -119,5 +121,5 @@ export async function POST(
     });
   }
 
-  return NextResponse.json({ enabled: body.enabled });
+  return NextResponse.json({ enabled: body.enabled, memberId });
 }

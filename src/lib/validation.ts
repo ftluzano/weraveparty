@@ -11,3 +11,13 @@ export function getDisplayName(value: unknown): string | null {
   const name = value.trim().replace(/\s+/g, " ");
   return name.length >= 1 && name.length <= 40 ? name : null;
 }
+
+export function getSafeProfileName(value: unknown): string | null {
+  const name = getDisplayName(value);
+  if (!name || !/^[\p{L}\p{M}\d ]+$/u.test(name)) return null;
+  return name;
+}
+
+export function normalizeDisplayName(value: string): string {
+  return value.normalize("NFKC").toLocaleLowerCase("en-US");
+}

@@ -26,7 +26,9 @@ type ReactionCount = {
 
 type ChatMessage = {
   id: string;
+  userId: string;
   username: string;
+  avatarUrl: string | null;
   content: string;
   createdAt: string;
   isMine: boolean;
@@ -59,7 +61,9 @@ function readChatMessage(value: unknown): ChatMessage | null {
   if (
     !isRecord(value) ||
     typeof value.id !== "string" ||
+    (value.userId !== undefined && typeof value.userId !== "string") ||
     typeof value.username !== "string" ||
+    (value.avatarUrl !== undefined && value.avatarUrl !== null && typeof value.avatarUrl !== "string") ||
     typeof value.content !== "string" ||
     typeof value.createdAt !== "string"
   ) {
@@ -68,7 +72,9 @@ function readChatMessage(value: unknown): ChatMessage | null {
 
   return {
     id: value.id,
+    userId: typeof value.userId === "string" ? value.userId : "",
     username: value.username,
+    avatarUrl: typeof value.avatarUrl === "string" ? value.avatarUrl : null,
     content: value.content,
     createdAt: value.createdAt,
     isMine: typeof value.isMine === "boolean" ? value.isMine : false,
@@ -136,8 +142,16 @@ export function ChatPanel({
       return;
     }
 
-    const pusher = new Pusher(key, { cluster });
-    const channel = pusher.subscribe(`room-${roomId}`);
+    const pusher = new Pusher(key, {
+      cluster,
+      channelAuthorization: {
+        endpoint: "/api/pusher/auth",
+        transport: "ajax",
+        paramsProvider: () => ({ roomId, guestId, name: username }),
+      },
+    });
+    const channelName = `private-room-${roomId}`;
+    const channel = pusher.subscribe(channelName);
     channel.bind("new-message", (incoming: unknown) => {
       const message = readChatMessage(incoming);
       if (message) setMessages((current) => mergeMessage(current, message));
@@ -158,6 +172,30 @@ export function ChatPanel({
         ),
       );
     });
+    const updateMessageProfile = (incoming: unknown) => {
+      if (
+        !isRecord(incoming) ||
+        typeof incoming.userId !== "string" ||
+        typeof incoming.name !== "string" ||
+        (incoming.avatarUrl !== null && typeof incoming.avatarUrl !== "string")
+      ) {
+        return;
+      }
+      const { userId, name, avatarUrl } = incoming;
+      setMessages((current) =>
+        current.map((message) =>
+          message.userId === userId
+            ? {
+                ...message,
+                username: name,
+                avatarUrl: typeof avatarUrl === "string" ? avatarUrl : null,
+              }
+            : message,
+        ),
+      );
+    };
+    channel.bind("profile-updated", updateMessageProfile);
+    channel.bind("nickname-updated", updateMessageProfile);
 
     async function loadHistory() {
       try {
@@ -193,10 +231,10 @@ export function ChatPanel({
     return () => {
       cancelled = true;
       channel.unbind_all();
-      pusher.unsubscribe(`room-${roomId}`);
+      pusher.unsubscribe(channelName);
       pusher.disconnect();
     };
-  }, [guestId, roomId]);
+  }, [guestId, roomId, username]);
 
   useEffect(() => {
     if (messages.length > messageCountRef.current) {
@@ -354,7 +392,22 @@ export function ChatPanel({
                 {message.username}
               </p>
             )}
-            <div className="relative max-w-[90%] sm:max-w-[86%]">
+            <div className={`flex items-end gap-2 ${message.isMine ? "flex-row-reverse" : ""}`}>
+              {!message.isMine && (
+                <span
+                  role="img"
+                  aria-label={`${message.username}'s profile picture`}
+                  className="mb-1 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full border border-white/10 bg-white/[.06] text-[10px] font-semibold text-zinc-300"
+                  style={message.avatarUrl ? {
+                    backgroundImage: `url("${message.avatarUrl}")`,
+                    backgroundPosition: "center",
+                    backgroundSize: "cover",
+                  } : undefined}
+                >
+                  {!message.avatarUrl && message.username.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <div className="relative max-w-[90%] sm:max-w-[86%]">
               <div
                 onDoubleClick={() => openReactionPicker(message.id)}
                 onPointerDown={(event) => startLongPress(event, message.id)}
@@ -375,6 +428,7 @@ export function ChatPanel({
                 <time className={`mt-1 block text-right text-[9px] ${message.isMine ? "text-blue-100/75" : "text-zinc-400"}`}>
                   {formatTime(message.createdAt)}
                 </time>
+                </div>
               </div>
               <button
                 type="button"

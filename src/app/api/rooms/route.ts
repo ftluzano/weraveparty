@@ -1,8 +1,15 @@
 import { auth } from "@clerk/nextjs/server";
+import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { rooms } from "@/db/schema";
+import { hashRoomPassword } from "@/lib/room-access";
+import {
+  attachRoomCapacityReservation,
+  releaseRoomCapacityReservation,
+  reserveRoomCapacity,
+} from "@/lib/room-capacity";
 import { isRecord } from "@/lib/validation";
 
 type HyperbeamSession = {
@@ -50,6 +57,39 @@ function getDatabaseErrorInfo(error: unknown) {
   return { code: code ?? "UNKNOWN", missingRoomsTable };
 }
 
+async function releaseReservation(reservationId: string) {
+  try {
+    await releaseRoomCapacityReservation(reservationId);
+  } catch (error) {
+    console.error("Could not release a room-capacity reservation.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
+}
+
+async function deleteHyperbeamSession(apiKey: string, sessionId: string) {
+  try {
+    const cleanup = await fetch(
+      `https://engine.hyperbeam.com/v0/vm/${encodeURIComponent(sessionId)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        cache: "no-store",
+      },
+    );
+    if (!cleanup.ok) {
+      console.error("Could not clean up an unpersisted Hyperbeam session.", {
+        status: cleanup.status,
+        sessionId,
+      });
+    }
+  } catch (error) {
+    console.error("Could not clean up an unpersisted Hyperbeam session.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
+}
+
 export async function POST(request: Request) {
   const { userId } = await auth();
 
@@ -62,22 +102,68 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Hyperbeam is not configured on this server." }, { status: 503 });
   }
 
-  let roomName: string;
+  let isPublic = true;
+  let passwordHash: string | null = null;
+  let body: unknown;
   try {
-    const body: unknown = await request.json();
-    if (!isRecord(body) || typeof body.name !== "string") {
-      return NextResponse.json({ error: "A room name is required." }, { status: 400 });
-    }
-
-    roomName = body.name.trim().replace(/\s+/g, " ");
-    if (!roomName) {
-      return NextResponse.json({ error: "A room name is required." }, { status: 400 });
-    }
-    if (roomName.length > 48) {
-      return NextResponse.json({ error: "Room names must be 48 characters or fewer." }, { status: 400 });
-    }
+    body = await request.json();
   } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+  if (!isRecord(body) || typeof body.name !== "string") {
+    return NextResponse.json({ error: "A room name is required." }, { status: 400 });
+  }
+
+  const roomName = body.name.trim().replace(/\s+/g, " ");
+  if (!roomName) {
+    return NextResponse.json({ error: "A room name is required." }, { status: 400 });
+  }
+  if (roomName.length > 48) {
+    return NextResponse.json({ error: "Room names must be 48 characters or fewer." }, { status: 400 });
+  }
+
+  if (body.visibility !== undefined) {
+    if (body.visibility !== "public" && body.visibility !== "private") {
+      return NextResponse.json({ error: "Choose whether the room is public or private." }, { status: 400 });
+    }
+    isPublic = body.visibility === "public";
+  }
+
+  if (!isPublic) {
+    if (
+      typeof body.password !== "string" ||
+      body.password.length < 8 ||
+      body.password.length > 128
+    ) {
+      return NextResponse.json(
+        { error: "Private room passwords must be between 8 and 128 characters." },
+        { status: 400 },
+      );
+    }
+    try {
+      passwordHash = await hashRoomPassword(body.password);
+    } catch (error) {
+      console.error("Could not hash the private room password.", {
+        errorType: error instanceof Error ? error.name : "UnknownError",
+      });
+      return NextResponse.json({ error: "Could not secure the room password. Please try again." }, { status: 500 });
+    }
+  }
+
+  let reservation: Awaited<ReturnType<typeof reserveRoomCapacity>>;
+  try {
+    reservation = await reserveRoomCapacity();
+  } catch (error) {
+    console.error("Could not reserve room capacity.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
+    return NextResponse.json({ error: "Could not check room capacity. Please try again." }, { status: 503 });
+  }
+  if (!reservation) {
+    return NextResponse.json(
+      { error: "Both Hyperbeam room slots are in use. Try again when a room closes.", code: "ROOM_CAPACITY_REACHED" },
+      { status: 409 },
+    );
   }
 
   let hyperbeamResponse: Response;
@@ -97,11 +183,13 @@ export async function POST(request: Request) {
       cache: "no-store",
     });
   } catch (error) {
+    await releaseReservation(reservation.reservationId);
     console.error("Could not reach Hyperbeam while creating a room.", error);
     return NextResponse.json({ error: "Could not start the virtual browser. Please try again." }, { status: 502 });
   }
 
   if (!hyperbeamResponse.ok) {
+    await releaseReservation(reservation.reservationId);
     console.error("Hyperbeam rejected room creation.", { status: hyperbeamResponse.status });
     return NextResponse.json({ error: "Could not start the virtual browser. Please try again." }, { status: 502 });
   }
@@ -110,11 +198,13 @@ export async function POST(request: Request) {
   try {
     const payload: unknown = await hyperbeamResponse.json();
     if (!isHyperbeamSession(payload)) {
+      await releaseReservation(reservation.reservationId);
       console.error("Hyperbeam returned an invalid session response.");
       return NextResponse.json({ error: "The virtual browser returned an invalid response." }, { status: 502 });
     }
     session = payload;
   } catch (error) {
+    await releaseReservation(reservation.reservationId);
     console.error("Could not read the Hyperbeam session response.", error);
     return NextResponse.json({ error: "The virtual browser returned an invalid response." }, { status: 502 });
   }
@@ -129,33 +219,17 @@ export async function POST(request: Request) {
       hyperbeamEmbedUrl: session.embed_url,
       hyperbeamAdminToken: session.admin_token,
       isActive: true,
+      isPublic,
+      passwordHash,
     });
   } catch (error) {
+    await releaseReservation(reservation.reservationId);
     const databaseError = getDatabaseErrorInfo(error);
     console.error("Could not save the new room to Turso.", {
       code: databaseError.code,
       missingRoomsTable: databaseError.missingRoomsTable,
     });
-    try {
-      const cleanup = await fetch(
-        `https://engine.hyperbeam.com/v0/vm/${encodeURIComponent(session.session_id)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${apiKey}` },
-          cache: "no-store",
-        },
-      );
-      if (!cleanup.ok) {
-        console.error("Could not clean up the unpersisted Hyperbeam session.", {
-          status: cleanup.status,
-          sessionId: session.session_id,
-        });
-      }
-    } catch (cleanupError) {
-      console.error("Could not clean up the unpersisted Hyperbeam session.", {
-        errorType: cleanupError instanceof Error ? cleanupError.name : "UnknownError",
-      });
-    }
+    await deleteHyperbeamSession(apiKey, session.session_id);
     if (databaseError.missingRoomsTable) {
       return NextResponse.json(
         {
@@ -165,6 +239,34 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.json({ error: "Could not save the room. Please try again." }, { status: 500 });
+  }
+
+  let reservationAttached = false;
+  try {
+    reservationAttached = await attachRoomCapacityReservation(
+      reservation.slot,
+      reservation.reservationId,
+      roomId,
+    );
+  } catch (error) {
+    console.error("Could not attach the room to its reserved capacity slot.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
+  if (!reservationAttached) {
+    try {
+      await getDb().delete(rooms).where(eq(rooms.id, roomId));
+    } catch (error) {
+      console.error("Could not remove a room whose capacity reservation expired.", {
+        errorType: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
+    await releaseReservation(reservation.reservationId);
+    await deleteHyperbeamSession(apiKey, session.session_id);
+    return NextResponse.json(
+      { error: "Room creation took too long to reserve a Hyperbeam slot. Please try again." },
+      { status: 503 },
+    );
   }
 
   return NextResponse.json({ roomId }, { status: 201 });

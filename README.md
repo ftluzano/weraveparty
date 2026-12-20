@@ -34,11 +34,15 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 
 `NEXT_PUBLIC_*` values are intentionally public client configuration. Keep all other provider secrets private and never commit `.env.local`.
 
-Room links are bearer links: anyone who has a link can open the room directly and join its browser and chat without signing in. The room host can also email an invitation from the browser toolbar.
+Public room links let anyone join without signing in. Private rooms require the room password before the browser, chat, reactions, or participant presence can be accessed. Private-room access is granted with a signed, HTTP-only cookie and expires after eight hours. The room host can email an invitation; for a private room, share the password separately.
 
 Nicknames are room-local. The People list shows active participants and identifies the host; only the host can grant or revoke browser control for individual viewers. Pusher presence authorization is handled by `/api/pusher/auth`.
 
-Hosts must enter a room name before creating a room. Each participant sees their own elapsed time in the room.
+Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum eight characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
+
+Signed-in users can edit a unique account name and profile picture from Profile settings. Account names are limited to letters, numbers, and spaces and can be changed once every seven days. Room nicknames use the same character rule and can be changed twice in a rolling seven-day window. These limits are enforced by the API and database, not only by the UI.
+
+Room creation is limited to two Hyperbeam sessions across the app. A capacity slot is reserved before Hyperbeam is called so simultaneous requests cannot exceed the limit. Empty rooms are removed after the last participant leaves; enable Pusher's `channel_vacated` webhook and point it to `https://weraveparty.me/api/pusher/webhook` (use your deployed app URL). The webhook signature is verified with the Pusher server credentials. The app checks live presence before deleting a room and calls Hyperbeam to delete the VM. Hyperbeam's configured five-minute offline timeout remains a fallback if VM deletion fails.
 
 Clerk continues to manage accounts and new-device sign-in. Enable email code or email-link sign-in in the Clerk Dashboard. Resend sends room-invitation emails from your verified domain; it is not a separate authentication system.
 
@@ -80,16 +84,55 @@ Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CL
 
 If room creation reports `no such table: rooms`, the production Turso database has not been initialized. Put the production `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from Vercel in your local, git-ignored `.env.local`, then run `npm run db:push` from this project. The Drizzle config loads `.env.local` and applies the schema to that database; never commit or share the token.
 
-Chat reactions require the `message_reactions` table. Apply it to the same production database with `npm run db:push`, or run this in the Turso SQL Console:
+Run `npm run db:push` after deploying schema changes. The current schema adds `is_public` and `password_hash` columns to `rooms`, adds `avatar_url` to `messages`, and creates the `message_reactions`, `profiles`, `room_nicknames`, `nickname_change_limits`, and `room_capacity_slots` tables. If applying manually in the Turso SQL Console, run each statement only if that column/table does not already exist:
 
 ```sql
+ALTER TABLE rooms ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE rooms ADD COLUMN password_hash TEXT;
+ALTER TABLE messages ADD COLUMN avatar_url TEXT;
+
 CREATE TABLE IF NOT EXISTS message_reactions (
   message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
   emoji TEXT NOT NULL,
   PRIMARY KEY (message_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS profiles (
+  user_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL UNIQUE,
+  avatar_url TEXT,
+  name_changed_at INTEGER,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE TABLE IF NOT EXISTS room_nicknames (
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL,
+  is_custom INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (room_id, user_id),
+  UNIQUE (room_id, normalized_name)
+);
+
+CREATE TABLE IF NOT EXISTS nickname_change_limits (
+  user_id TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  changes_count INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS room_capacity_slots (
+  slot INTEGER PRIMARY KEY,
+  room_id TEXT UNIQUE REFERENCES rooms(id) ON DELETE CASCADE,
+  reservation_id TEXT UNIQUE,
+  reservation_expires_at INTEGER
+);
 ```
+
+After applying the new schema, refresh the signed-in lobby or create a room. Existing active rooms are accounted for when the app next reserves capacity. Configure the Pusher webhook before relying on automatic empty-room deletion.
 
 Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resend, set `RESEND_FROM_EMAIL` to `WeRaveParty <invites@weraveparty.me>`, and keep `RESEND_API_KEY` secret. For Clerk sign-in emails through Resend, use the Resend SMTP credentials in Clerk's custom SMTP settings if available for your instance; otherwise Clerk's built-in delivery still handles sign-in.
 
@@ -115,10 +158,16 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   │   │   ├── chat/route.ts
 │   │   │   ├── chat/reactions/route.ts
 │   │   │   ├── pusher/auth/route.ts
+│   │   │   ├── pusher/webhook/route.ts
+│   │   │   ├── profile/route.ts
+│   │   │   ├── profile/avatar/route.ts
 │   │   │   └── rooms/
 │   │   │       ├── [roomId]/route.ts
+│   │   │       ├── [roomId]/nickname/route.ts
 │   │   │       ├── [roomId]/invite/route.ts
 │   │   │       ├── [roomId]/control/route.ts
+│   │   │       ├── [roomId]/unlock/route.ts
+│   │   │       ├── discover/route.ts
 │   │   │       └── route.ts
 │   │   ├── room/[roomId]/page.tsx
 │   │   ├── globals.css
@@ -127,6 +176,8 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   ├── components/
 │   │   ├── chat-panel.tsx
 │   │   ├── home-page.tsx
+│   │   ├── profile-settings.tsx
+│   │   ├── room-directory.tsx
 │   │   ├── room-presence.tsx
 │   │   ├── room-client.tsx
 │   │   └── virtual-browser.tsx
@@ -134,7 +185,10 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   │   ├── index.ts
 │   │   └── schema.ts
 │   ├── lib/
+│   │   ├── profile-events.ts
+│   │   ├── room-capacity.ts
 │   │   ├── pusher.ts
+│   │   ├── room-access.ts
 │   │   └── validation.ts
 │   └── types.d.ts
 ├── tailwind.config.ts

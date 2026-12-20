@@ -41,6 +41,7 @@ export async function POST(
       name: rooms.name,
       hostId: rooms.hostId,
       isActive: rooms.isActive,
+      isPublic: rooms.isPublic,
     })
     .from(rooms)
     .where(eq(rooms.id, roomId))
@@ -81,9 +82,12 @@ export async function POST(
     text: [
       `You've been invited to join ${safeRoomName || "a watch party"} on WeRaveParty.`,
       "",
-      "Open this link to join the room directly as a guest:",
+      room.isPublic
+        ? "Open this link to join the room directly as a guest:"
+        : "Open this link and enter the room password to join as a guest:",
       inviteUrl.toString(),
       "",
+      ...(!room.isPublic ? ["This room is password-protected. Ask the host for the room password."] : []),
       "No account is required to join.",
     ].join("\n"),
   });
