@@ -11,26 +11,6 @@ type RoomDetails = {
   adminToken?: string;
 };
 
-async function updateRoomControl(
-  roomId: string,
-  userId: string,
-  enabled: boolean,
-) {
-  const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId, enabled }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-        ? payload.error
-        : "Could not update browser control.";
-    throw new Error(message);
-  }
-}
-
 async function readJsonResponse(response: Response): Promise<unknown> {
   const body = await response.text();
   if (!body) return null;
@@ -41,12 +21,16 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
-export function VirtualBrowser({ room }: { room: RoomDetails }) {
+export function VirtualBrowser({
+  room,
+  onBrowserUserId,
+}: {
+  room: RoomDetails;
+  onBrowserUserId: (userId: string) => void;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
   const [isReady, setIsReady] = useState(false);
-  const [isSharing, setIsSharing] = useState(false);
-  const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [showEmailInvite, setShowEmailInvite] = useState(false);
@@ -65,24 +49,34 @@ export function VirtualBrowser({ room }: { room: RoomDetails }) {
       try {
         const client = await Hyperbeam(container, room.embedUrl, {
           ...(room.adminToken ? { adminToken: room.adminToken } : {}),
+          delegateKeyboard: true,
         });
         if (disposed) {
           client.destroy();
           return;
         }
         clientRef.current = client;
+        onBrowserUserId(client.userId);
 
         if (room.adminToken) {
           try {
-            await updateRoomControl(room.id, client.userId, false);
+            await client.setPermissions(client.userId, {
+              priority: 10,
+              idle_timeout: 0,
+              control_disabled: false,
+            });
           } catch (reason) {
-            console.error("Could not grant the host browser control.", reason);
+            console.error("Could not grant the host browser control.", {
+              errorType: reason instanceof Error ? reason.name : "UnknownError",
+            });
             setError("The browser is open, but host control could not be enabled.");
           }
         }
         if (!disposed) setIsReady(true);
       } catch (reason) {
-        console.error("Could not connect to the Hyperbeam browser.", reason);
+        console.error("Could not connect to the Hyperbeam browser.", {
+          errorType: reason instanceof Error ? reason.name : "UnknownError",
+        });
         if (!disposed) setError("The shared browser could not be loaded. Refresh the page to try again.");
       }
     }
@@ -93,24 +87,7 @@ export function VirtualBrowser({ room }: { room: RoomDetails }) {
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [room.adminToken, room.embedUrl, room.id]);
-
-  async function toggleSharing() {
-    const client = clientRef.current;
-    if (!client || !room.adminToken || isUpdating) return;
-
-    setIsUpdating(true);
-    setError("");
-    try {
-      await updateRoomControl(room.id, client.userId, !isSharing);
-      setIsSharing(!isSharing);
-    } catch (reason) {
-      console.error("Could not update browser control sharing.", reason);
-      setError("Could not update remote control. Please try again.");
-    } finally {
-      setIsUpdating(false);
-    }
-  }
+  }, [onBrowserUserId, room.adminToken, room.embedUrl]);
 
   async function copyInvite() {
     try {
@@ -169,18 +146,10 @@ export function VirtualBrowser({ room }: { room: RoomDetails }) {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {room.adminToken && (
-            <button
-              type="button"
-              onClick={toggleSharing}
-              disabled={!isReady || isUpdating}
-              title={isSharing ? "Stop sharing control" : "Let everyone control the browser"}
-              className={`holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium disabled:opacity-50 ${
-                isSharing ? "holiday-button-shared" : "text-zinc-300"
-              }`}
-            >
-              {isUpdating ? <LoaderCircle size={14} className="animate-spin" /> : <MousePointer2 size={14} />}
-              <span className="hidden sm:inline">{isSharing ? "Remote is shared" : "Pass the remote"}</span>
-            </button>
+            <span className="inline-flex h-9 items-center gap-2 rounded-lg border border-emerald-200/10 bg-emerald-900/20 px-3 text-xs font-medium text-emerald-100">
+              <MousePointer2 size={14} />
+              <span className="hidden sm:inline">Host control</span>
+            </span>
           )}
           <button
             type="button"
@@ -242,21 +211,31 @@ export function VirtualBrowser({ room }: { room: RoomDetails }) {
         </form>
       )}
 
-      <div className="relative min-h-[260px] flex-1 bg-black sm:min-h-[380px]">
-        <div ref={containerRef} className="absolute inset-0 h-full w-full" />
-        {!isReady && !error && (
-          <div className="absolute inset-0 grid place-items-center bg-[#0b0b0d]">
-            <div className="flex flex-col items-center gap-3 text-sm text-zinc-400">
-              <LoaderCircle size={24} className="animate-spin text-accent" />
-              Starting the shared browser…
-            </div>
+      <div className="relative flex min-h-[300px] flex-1 flex-col items-center bg-gradient-to-b from-[#1b2025] via-[#101418] to-[#272c32] px-2 pt-3 sm:px-5 sm:pt-4">
+        <div className="relative flex min-h-[260px] w-full flex-1 flex-col overflow-hidden rounded-t-[1.1rem] border border-white/15 bg-[#050607] shadow-[0_16px_45px_rgba(0,0,0,.4),inset_0_1px_0_rgba(255,255,255,.08)] sm:min-h-[380px]">
+          <div aria-hidden="true" className="grid h-3 shrink-0 place-items-center bg-[#08090b]">
+            <span className="h-[3px] w-12 rounded-full bg-[#25292e]" />
           </div>
-        )}
-        {error && (
-          <div role="alert" className="absolute bottom-3 left-3 right-3 rounded-lg border border-rose-400/20 bg-rose-950/80 px-3 py-2 text-xs text-rose-200">
-            {error}
+          <div className="relative min-h-0 flex-1 bg-black">
+            <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+            {!isReady && !error && (
+              <div className="absolute inset-0 grid place-items-center bg-[#0b0b0d]">
+                <div className="flex flex-col items-center gap-3 text-sm text-zinc-400">
+                  <LoaderCircle size={24} className="animate-spin text-accent" />
+                  Starting the shared browser…
+                </div>
+              </div>
+            )}
+            {error && (
+              <div role="alert" className="absolute bottom-3 left-3 right-3 rounded-lg border border-rose-400/20 bg-rose-950/80 px-3 py-2 text-xs text-rose-200">
+                {error}
+              </div>
+            )}
           </div>
-        )}
+        </div>
+        <div aria-hidden="true" className="relative z-10 mx-[-1%] h-3 w-[102%] rounded-b-[1.1rem] border border-t-white/20 bg-gradient-to-b from-[#545b63] via-[#2a3036] to-[#11151a] shadow-[0_12px_24px_rgba(0,0,0,.32)]">
+          <span className="absolute left-1/2 top-0 h-1 w-16 -translate-x-1/2 rounded-b-md bg-[#15191e]/80" />
+        </div>
       </div>
     </section>
   );

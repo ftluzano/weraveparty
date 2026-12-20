@@ -62,15 +62,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Hyperbeam is not configured on this server." }, { status: 503 });
   }
 
-  let roomName = "Watch party";
+  let roomName: string;
   try {
     const body: unknown = await request.json();
-    if (isRecord(body) && typeof body.name === "string") {
-      const trimmedName = body.name.trim();
-      if (trimmedName.length > 48) {
-        return NextResponse.json({ error: "Room names must be 48 characters or fewer." }, { status: 400 });
-      }
-      if (trimmedName) roomName = trimmedName;
+    if (!isRecord(body) || typeof body.name !== "string") {
+      return NextResponse.json({ error: "A room name is required." }, { status: 400 });
+    }
+
+    roomName = body.name.trim().replace(/\s+/g, " ");
+    if (!roomName) {
+      return NextResponse.json({ error: "A room name is required." }, { status: 400 });
+    }
+    if (roomName.length > 48) {
+      return NextResponse.json({ error: "Room names must be 48 characters or fewer." }, { status: 400 });
     }
   } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
@@ -85,6 +89,7 @@ export async function POST(request: Request) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        start_url: "https://www.google.com",
         ublock: true,
         offline_timeout: 300,
         control_disable_default: true,

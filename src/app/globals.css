@@ -91,6 +91,39 @@ button {
   animation-delay: -12s, -1.5s;
 }
 
+.room-holiday-backdrop {
+  background:
+    radial-gradient(ellipse at 4% 0%, rgba(130, 39, 48, 0.2), transparent 36rem),
+    radial-gradient(ellipse at 96% 8%, rgba(30, 104, 68, 0.22), transparent 38rem),
+    radial-gradient(ellipse at 52% 100%, rgba(175, 130, 59, 0.07), transparent 40rem),
+    linear-gradient(155deg, #080b0a 0%, #0c120f 48%, #080b0a 100%);
+}
+
+.room-chat-surface {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 0% 0%, rgba(139, 43, 52, 0.16), transparent 52%),
+    radial-gradient(ellipse at 100% 100%, rgba(37, 111, 73, 0.16), transparent 55%),
+    linear-gradient(155deg, rgba(17, 24, 20, 0.97), rgba(11, 16, 14, 0.98));
+}
+
+.room-chat-surface::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background-image:
+    radial-gradient(1px 1px at 18px 26px, rgba(255, 247, 221, 0.34) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 112px 86px, rgba(230, 196, 132, 0.28) 98%, transparent),
+    radial-gradient(1px 1px at 206px 146px, rgba(223, 239, 226, 0.22) 98%, transparent);
+  background-size: 230px 190px;
+  content: "";
+  opacity: 0.55;
+  pointer-events: none;
+  animation: room-sparkle-drift 28s linear infinite;
+}
+
 .holiday-kicker {
   display: inline-flex;
   align-items: center;
@@ -204,10 +237,12 @@ button {
 
 .showcase-halo {
   position: absolute;
+  z-index: 1;
   top: 50%;
   left: 50%;
   width: min(78%, 280px);
   aspect-ratio: 1;
+  overflow: hidden;
   translate: -50% -50%;
   border: 1px solid rgba(225, 189, 112, 0.1);
   border-radius: 50%;
@@ -218,12 +253,12 @@ button {
 
 .showcase-tree {
   position: absolute;
-  bottom: 3%;
+  bottom: 0;
   left: 50%;
   width: auto;
-  height: 68%;
-  max-height: 230px;
-  max-width: 60%;
+  height: 86%;
+  max-height: 100%;
+  max-width: 82%;
   translate: -50% 0;
   object-fit: contain;
   object-position: center bottom;
@@ -306,6 +341,15 @@ button {
   }
   to {
     background-position: 210px 190px;
+  }
+}
+
+@keyframes room-sparkle-drift {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 230px 190px;
   }
 }
 

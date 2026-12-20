@@ -36,6 +36,10 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 
 Room links are bearer links: anyone who has a link can open the room directly and join its browser and chat without signing in. The room host can also email an invitation from the browser toolbar.
 
+Nicknames are room-local. The People list shows active participants and identifies the host; only the host can grant or revoke browser control for individual viewers. Pusher presence authorization is handled by `/api/pusher/auth`.
+
+Hosts must enter a room name before creating a room. Each participant sees their own elapsed time in the room.
+
 Clerk continues to manage accounts and new-device sign-in. Enable email code or email-link sign-in in the Clerk Dashboard. Resend sends room-invitation emails from your verified domain; it is not a separate authentication system.
 
 Verify `weraveparty.me` in Resend and configure the domain's requested DNS records before sending production invitations. Set `RESEND_FROM_EMAIL` to an address on that verified domain, such as `WeRaveParty <invites@weraveparty.me>`.
@@ -76,6 +80,17 @@ Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CL
 
 If room creation reports `no such table: rooms`, the production Turso database has not been initialized. Put the production `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from Vercel in your local, git-ignored `.env.local`, then run `npm run db:push` from this project. The Drizzle config loads `.env.local` and applies the schema to that database; never commit or share the token.
 
+Chat reactions require the `message_reactions` table. Apply it to the same production database with `npm run db:push`, or run this in the Turso SQL Console:
+
+```sql
+CREATE TABLE IF NOT EXISTS message_reactions (
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+);
+```
+
 Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resend, set `RESEND_FROM_EMAIL` to `WeRaveParty <invites@weraveparty.me>`, and keep `RESEND_API_KEY` secret. For Clerk sign-in emails through Resend, use the Resend SMTP credentials in Clerk's custom SMTP settings if available for your instance; otherwise Clerk's built-in delivery still handles sign-in.
 
 ## Project layout
@@ -98,6 +113,8 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── chat/route.ts
+│   │   │   ├── chat/reactions/route.ts
+│   │   │   ├── pusher/auth/route.ts
 │   │   │   └── rooms/
 │   │   │       ├── [roomId]/route.ts
 │   │   │       ├── [roomId]/invite/route.ts
@@ -110,6 +127,7 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 │   ├── components/
 │   │   ├── chat-panel.tsx
 │   │   ├── home-page.tsx
+│   │   ├── room-presence.tsx
 │   │   ├── room-client.tsx
 │   │   └── virtual-browser.tsx
 │   ├── db/

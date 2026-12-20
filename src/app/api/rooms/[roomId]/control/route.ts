@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { rooms } from "@/db/schema";
+import { getPusher } from "@/lib/pusher";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
 type RoleOperation = "addRoles" | "removeRoles";
@@ -12,7 +13,6 @@ async function updateRoles(
   adminToken: string,
   operation: RoleOperation,
   userIds: string[],
-  exclusive = false,
 ) {
   const sessionUrl = new URL(embedUrl);
   if (sessionUrl.protocol !== "https:" || !sessionUrl.hostname.endsWith(".hyperbeam.com")) {
@@ -28,7 +28,7 @@ async function updateRoles(
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify([userIds, ["control"], exclusive]),
+    body: JSON.stringify([userIds, ["control"], false]),
     cache: "no-store",
   });
 
@@ -62,9 +62,11 @@ export async function POST(
     !isRecord(body) ||
     typeof body.userId !== "string" ||
     !/^[A-Za-z0-9_-]{1,200}$/.test(body.userId) ||
+    typeof body.memberId !== "string" ||
+    !/^[A-Za-z0-9_-]{1,128}$/.test(body.memberId) ||
     typeof body.enabled !== "boolean"
   ) {
-    return NextResponse.json({ error: "A Hyperbeam user ID and control state are required." }, { status: 400 });
+    return NextResponse.json({ error: "A participant and control state are required." }, { status: 400 });
   }
 
   const [room] = await getDb()
@@ -79,6 +81,9 @@ export async function POST(
   if (room.hostId !== userId) {
     return NextResponse.json({ error: "Only the room host can change browser control." }, { status: 403 });
   }
+  if (body.memberId === userId) {
+    return NextResponse.json({ error: "The host's browser control cannot be revoked." }, { status: 400 });
+  }
 
   try {
     if (body.enabled) {
@@ -88,31 +93,30 @@ export async function POST(
         "addRoles",
         [body.userId],
       );
-      await updateRoles(
-        room.hyperbeamEmbedUrl,
-        room.hyperbeamAdminToken,
-        "addRoles",
-        [body.userId],
-        true,
-      );
     } else {
       await updateRoles(
         room.hyperbeamEmbedUrl,
         room.hyperbeamAdminToken,
         "removeRoles",
         [body.userId],
-        true,
-      );
-      await updateRoles(
-        room.hyperbeamEmbedUrl,
-        room.hyperbeamAdminToken,
-        "addRoles",
-        [body.userId],
       );
     }
   } catch (error) {
-    console.error("Could not update Hyperbeam room control.", error);
+    console.error("Could not update Hyperbeam room control.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
     return NextResponse.json({ error: "Could not update browser control. Please try again." }, { status: 502 });
+  }
+
+  try {
+    await getPusher().trigger(`presence-room-${roomId}`, "room-control-updated", {
+      memberId: body.memberId,
+      enabled: body.enabled,
+    });
+  } catch (error) {
+    console.error("Could not broadcast a room control update.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
   }
 
   return NextResponse.json({ enabled: body.enabled });

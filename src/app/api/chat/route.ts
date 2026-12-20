@@ -1,18 +1,25 @@
 import { auth } from "@clerk/nextjs/server";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { messages, rooms } from "@/db/schema";
+import { messageReactions, messages, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
 import { getDisplayName, isRecord, isValidRoomId } from "@/lib/validation";
 
+const isValidGuestId = (value: string | null): value is string =>
+  value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
+
 export async function GET(request: Request) {
-  const roomId = new URL(request.url).searchParams.get("roomId");
+  const searchParams = new URL(request.url).searchParams;
+  const roomId = searchParams.get("roomId");
   if (!roomId || !isValidRoomId(roomId)) {
     return NextResponse.json({ error: "A valid room ID is required." }, { status: 400 });
   }
 
+  const { userId } = await auth();
+  const guestId = searchParams.get("guestId");
+  const currentUserId = userId ?? (isValidGuestId(guestId) ? `guest-${guestId}` : null);
   const db = getDb();
   const [room] = await db
     .select({ id: rooms.id })
@@ -27,6 +34,7 @@ export async function GET(request: Request) {
   const history = await db
     .select({
       id: messages.id,
+      userId: messages.userId,
       username: messages.username,
       content: messages.content,
       createdAt: messages.createdAt,
@@ -36,10 +44,38 @@ export async function GET(request: Request) {
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(100);
 
+  const reactionRows = history.length
+    ? await db
+        .select({
+          messageId: messageReactions.messageId,
+          userId: messageReactions.userId,
+          emoji: messageReactions.emoji,
+        })
+        .from(messageReactions)
+        .where(inArray(messageReactions.messageId, history.map((message) => message.id)))
+    : [];
+  const countsByMessage = new Map<string, Map<string, number>>();
+  const myReactionByMessage = new Map<string, string>();
+  for (const reaction of reactionRows) {
+    const counts = countsByMessage.get(reaction.messageId) ?? new Map<string, number>();
+    counts.set(reaction.emoji, (counts.get(reaction.emoji) ?? 0) + 1);
+    countsByMessage.set(reaction.messageId, counts);
+    if (reaction.userId === currentUserId) {
+      myReactionByMessage.set(reaction.messageId, reaction.emoji);
+    }
+  }
+
   return NextResponse.json({
     messages: history.reverse().map((message) => ({
-      ...message,
+      id: message.id,
+      username: message.username,
+      content: message.content,
       createdAt: message.createdAt.toISOString(),
+      isMine: currentUserId !== null && message.userId === currentUserId,
+      reactions: [...(countsByMessage.get(message.id) ?? new Map()).entries()].map(
+        ([emoji, count]) => ({ emoji, count }),
+      ),
+      myReaction: myReactionByMessage.get(message.id) ?? null,
     })),
   });
 }
@@ -68,8 +104,11 @@ export async function POST(request: Request) {
 
   const { userId } = await auth();
   const displayName = getDisplayName(body.username);
-  if (!userId && !displayName) {
-    return NextResponse.json({ error: "Guests must provide a display name." }, { status: 400 });
+  const guestId = typeof body.guestId === "string" && isValidGuestId(body.guestId)
+    ? body.guestId
+    : null;
+  if (!userId && (!displayName || !guestId)) {
+    return NextResponse.json({ error: "Guests must provide a display name and guest identity." }, { status: 400 });
   }
 
   const db = getDb();
@@ -87,7 +126,7 @@ export async function POST(request: Request) {
   const message = {
     id: randomUUID(),
     roomId: room.id,
-    userId: userId ?? `guest-${randomUUID()}`,
+    userId: userId ?? `guest-${guestId}`,
     username: displayName ?? "Member",
     content,
     createdAt,
@@ -96,7 +135,9 @@ export async function POST(request: Request) {
   try {
     await db.insert(messages).values(message);
   } catch (error) {
-    console.error("Could not save a chat message to Turso.", error);
+    console.error("Could not save a chat message to Turso.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
     return NextResponse.json({ error: "Could not send your message. Please try again." }, { status: 500 });
   }
 
@@ -106,9 +147,13 @@ export async function POST(request: Request) {
       username: message.username,
       content: message.content,
       createdAt: createdAt.toISOString(),
+      reactions: [],
+      myReaction: null,
     });
   } catch (error) {
-    console.error("Message was saved, but Pusher could not deliver it.", error);
+    console.error("Message was saved, but Pusher could not deliver it.", {
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
     return NextResponse.json(
       { error: "Your message was saved, but live delivery failed. Reload the chat to see it." },
       { status: 502 },
@@ -122,6 +167,9 @@ export async function POST(request: Request) {
         username: message.username,
         content: message.content,
         createdAt: message.createdAt.toISOString(),
+        isMine: true,
+        reactions: [],
+        myReaction: null,
       },
     },
     { status: 201 },

@@ -19,16 +19,27 @@ export function HomePage() {
   const [roomName, setRoomName] = useState("");
   const [joinValue, setJoinValue] = useState("");
   const [isCreating, setIsCreating] = useState(false);
-  const [error, setError] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [joinError, setJoinError] = useState("");
 
   async function createRoom() {
-    setError("");
+    const normalizedName = roomName.trim().replace(/\s+/g, " ");
+    if (!normalizedName) {
+      setCreateError("Enter a room name before creating the room.");
+      return;
+    }
+    if (normalizedName.length > 48) {
+      setCreateError("Room names must be 48 characters or fewer.");
+      return;
+    }
+
+    setCreateError("");
     setIsCreating(true);
     try {
       const response = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: roomName }),
+        body: JSON.stringify({ name: normalizedName }),
       });
       const responseBody = await response.text();
       let payload: unknown;
@@ -62,7 +73,7 @@ export function HomePage() {
       }
       router.push(`/room/${payload.roomId}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create your room. Please try again.");
+      setCreateError(reason instanceof Error ? reason.message : "Could not create your room. Please try again.");
     } finally {
       setIsCreating(false);
     }
@@ -70,12 +81,17 @@ export function HomePage() {
 
   function joinRoom(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const roomId = getRoomId(joinValue);
-    if (!/^[A-Za-z0-9_-]{6,32}$/.test(roomId)) {
-      setError("Enter a valid room ID or invite link.");
+    if (!joinValue.trim()) {
+      setJoinError("Paste a room link or ID before joining.");
+      document.getElementById("room-link")?.focus();
       return;
     }
-    setError("");
+    const roomId = getRoomId(joinValue);
+    if (!/^[A-Za-z0-9_-]{6,32}$/.test(roomId)) {
+      setJoinError("Enter a valid room ID or invite link.");
+      return;
+    }
+    setJoinError("");
     router.push(`/room/${roomId}`);
   }
 
@@ -137,6 +153,13 @@ export function HomePage() {
               )}
               <a
                 href="#join"
+                onClick={(event) => {
+                  if (!joinValue.trim()) {
+                    event.preventDefault();
+                    setJoinError("Paste a room link or ID before joining.");
+                    document.getElementById("room-link")?.focus();
+                  }
+                }}
                 className="holiday-button-quiet inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-medium"
               >
                 Join a room
@@ -145,16 +168,24 @@ export function HomePage() {
             </div>
 
             {isSignedIn && (
-              <label className="mx-auto mt-4 block max-w-sm">
-                <span className="sr-only">Optional room name</span>
+              <div className="mx-auto mt-4 block max-w-sm">
+                <label htmlFor="room-name" className="mb-2 block text-left text-sm font-medium text-zinc-300">
+                  Room name <span className="text-rose-300">(required)</span>
+                </label>
                 <input
+                  id="room-name"
                   value={roomName}
-                  onChange={(event) => setRoomName(event.target.value)}
+                  onChange={(event) => {
+                    setRoomName(event.target.value);
+                    setCreateError("");
+                  }}
                   maxLength={48}
-                  placeholder="Room name (optional)"
+                  placeholder="Enter a room name"
+                  required
                   className="holiday-input w-full rounded-lg px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-500"
                 />
-              </label>
+                {createError && <p role="alert" className="mt-2 text-left text-sm text-rose-300">{createError}</p>}
+              </div>
             )}
 
             <form id="join" onSubmit={joinRoom} className="mx-auto mt-8 max-w-md scroll-mt-24 text-left">
@@ -167,7 +198,10 @@ export function HomePage() {
                   <input
                     id="room-link"
                     value={joinValue}
-                    onChange={(event) => setJoinValue(event.target.value)}
+                    onChange={(event) => {
+                      setJoinValue(event.target.value);
+                      setJoinError("");
+                    }}
                     placeholder="Paste room link or ID"
                     className="min-w-0 flex-1 bg-transparent py-2 text-sm text-white outline-none placeholder:text-zinc-500"
                   />
@@ -179,7 +213,7 @@ export function HomePage() {
                   Join
                 </button>
               </div>
-              {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
+              {joinError && <p role="alert" className="mt-3 text-sm text-rose-300">{joinError}</p>}
             </form>
           </div>
 
@@ -201,18 +235,19 @@ export function HomePage() {
 
             <div className="showcase-stage relative mx-3 mb-3 mt-2 min-h-0 flex-1 overflow-hidden rounded-[1.2rem]">
               <div className="showcase-sparkles absolute inset-0" />
-              <div className="showcase-halo" />
+              <div className="showcase-halo">
+                <Image
+                  src="/xmass.gif"
+                  alt=""
+                  width={300}
+                  height={360}
+                  unoptimized
+                  className="showcase-tree"
+                />
+              </div>
               <span className="showcase-ornament showcase-ornament-red absolute left-[14%] top-[17%]" />
               <span className="showcase-ornament showcase-ornament-gold absolute right-[17%] top-[25%]" />
               <span className="showcase-ornament showcase-ornament-green absolute bottom-[16%] right-[21%]" />
-              <Image
-                src="/xmass.gif"
-                alt=""
-                width={300}
-                height={360}
-                unoptimized
-                className="showcase-tree"
-              />
             </div>
           </div>
         </div>
