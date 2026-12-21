@@ -39,6 +39,7 @@ export async function GET(request: Request) {
         isPublic: rooms.isPublic,
         hostId: rooms.hostId,
         createdAt: rooms.createdAt,
+        coverImageMimeType: rooms.coverImageMimeType,
       })
       .from(rooms)
       .where(eq(rooms.isActive, true))
@@ -67,15 +68,24 @@ export async function GET(request: Request) {
             name: room.name,
             createdAt: room.createdAt.toISOString(),
             canViewParticipants: true,
+            coverImageUrl: room.coverImageMimeType
+              ? `/api/rooms/${encodeURIComponent(room.id)}/cover`
+              : null,
           })),
         privateRooms: activeRooms
           .filter((room) => !room.isPublic)
-          .map((room) => ({
-            id: room.id,
-            name: room.name,
-            createdAt: room.createdAt.toISOString(),
-            canViewParticipants: hasRoomAccess(request, room, userId),
-          })),
+          .map((room) => {
+            const canView = hasRoomAccess(request, room, userId);
+            return {
+              id: room.id,
+              name: room.name,
+              createdAt: room.createdAt.toISOString(),
+              canViewParticipants: canView,
+              coverImageUrl: canView && room.coverImageMimeType
+                ? `/api/rooms/${encodeURIComponent(room.id)}/cover`
+                : null,
+            };
+          }),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

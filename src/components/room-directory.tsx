@@ -1,7 +1,8 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
-import { ArrowRight, Clock3, Globe2, LoaderCircle, LockKeyhole, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Clock3, Globe2, Image as ImageIcon, LoaderCircle, LockKeyhole, RefreshCw, X } from "lucide-react";
+import Image from "next/image";
 import Pusher, { type PresenceChannel } from "pusher-js";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -11,6 +12,7 @@ type ListedRoom = {
   name: string;
   createdAt: string;
   canViewParticipants: boolean;
+  coverImageUrl: string | null;
 };
 
 type RoomParticipant = {
@@ -50,6 +52,7 @@ function readRooms(value: unknown): ListedRoom[] {
       name: room.name,
       createdAt: room.createdAt,
       canViewParticipants: room.canViewParticipants === true,
+      coverImageUrl: typeof room.coverImageUrl === "string" ? room.coverImageUrl : null,
     }];
   });
 }
@@ -62,12 +65,18 @@ function RoomParticipantBubbles({
   observerId: string;
 }) {
   const [participants, setParticipants] = useState<RoomParticipant[] | null>(null);
+  const [presenceStatus, setPresenceStatus] = useState<"connecting" | "live" | "unavailable">("connecting");
 
   useEffect(() => {
     const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
     const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
-    if (!key || !cluster || !observerId) return;
+    if (!key || !cluster || !observerId) {
+      setPresenceStatus("unavailable");
+      return;
+    }
 
+    setParticipants(null);
+    setPresenceStatus("connecting");
     const pusher = new Pusher(key, {
       cluster,
       channelAuthorization: {
@@ -78,6 +87,7 @@ function RoomParticipantBubbles({
     });
     const channelName = `presence-room-${roomId}`;
     const channel = pusher.subscribe(channelName) as PresenceChannel;
+    const unavailableTimer = window.setTimeout(() => setPresenceStatus("unavailable"), 10_000);
 
     function syncParticipants() {
       const current: RoomParticipant[] = [];
@@ -106,14 +116,19 @@ function RoomParticipantBubbles({
         });
       });
       setParticipants(current);
+      setPresenceStatus("live");
     }
 
     channel.bind("pusher:subscription_succeeded", syncParticipants);
     channel.bind("pusher:member_added", syncParticipants);
     channel.bind("pusher:member_removed", syncParticipants);
-    channel.bind("pusher:subscription_error", () => setParticipants([]));
+    channel.bind("pusher:subscription_error", () => {
+      window.clearTimeout(unavailableTimer);
+      setPresenceStatus("unavailable");
+    });
 
     return () => {
+      window.clearTimeout(unavailableTimer);
       channel.unbind_all();
       pusher.unsubscribe(channelName);
       pusher.disconnect();
@@ -124,35 +139,51 @@ function RoomParticipantBubbles({
   const remainingCount = Math.max(0, (participants?.length ?? 0) - visibleParticipants.length);
 
   return (
-    <div className="mt-2 flex items-center gap-2" aria-label={`${participants?.length ?? 0} people in room`}>
-      <div className="flex items-center pl-0.5">
-        {visibleParticipants.map((participant, index) => (
-          <span
-            key={participant.id}
-            role="img"
-            aria-label={`${participant.name}${participant.isHost ? ", host" : ""}`}
-            title={`${participant.name}${participant.isHost ? " · Host" : ""}`}
-            className={`grid h-6 w-6 place-items-center overflow-hidden rounded-full border-2 border-[#111713] bg-[#2b342e] text-[9px] font-semibold text-zinc-100 ${
-              index > 0 ? "-ml-2" : ""
-            }`}
-            style={participant.avatarUrl ? {
-              backgroundImage: `url("${participant.avatarUrl}")`,
-              backgroundPosition: "center",
-              backgroundSize: "cover",
-            } : undefined}
-          >
-            {!participant.avatarUrl && participant.name.slice(0, 1).toUpperCase()}
-          </span>
-        ))}
-        {remainingCount > 0 && (
-          <span className="-ml-2 grid h-6 min-w-6 place-items-center rounded-full border-2 border-[#111713] bg-white/10 px-1 text-[9px] font-medium text-zinc-200">
-            +{remainingCount}
+    <div className="mt-3 flex items-center justify-between gap-2">
+      <div className="flex items-center">
+        {presenceStatus === "live" && visibleParticipants.length > 0 && (
+          <div className="flex items-center pl-0.5">
+            {visibleParticipants.map((participant, index) => (
+              <span
+                key={participant.id}
+                role="img"
+                aria-label={`${participant.name}${participant.isHost ? ", host" : ""}`}
+                title={`${participant.name}${participant.isHost ? " · Host" : ""}`}
+                className={`grid h-6 w-6 place-items-center overflow-hidden rounded-full border-2 border-[#111713] bg-[#2b342e] text-[9px] font-semibold text-zinc-100 ${
+                  index > 0 ? "-ml-2" : ""
+                }`}
+                style={participant.avatarUrl ? {
+                  backgroundImage: `url("${participant.avatarUrl}")`,
+                  backgroundPosition: "center",
+                  backgroundSize: "cover",
+                } : undefined}
+              >
+                {!participant.avatarUrl && participant.name.slice(0, 1).toUpperCase()}
+              </span>
+            ))}
+            {remainingCount > 0 && (
+              <span className="-ml-2 grid h-6 min-w-6 place-items-center rounded-full border-2 border-[#111713] bg-white/10 px-1 text-[9px] font-medium text-zinc-200">
+                +{remainingCount}
+              </span>
+            )}
+          </div>
+        )}
+        {presenceStatus === "connecting" ? (
+          <span className="text-[11px] text-zinc-500">Checking live status…</span>
+        ) : presenceStatus === "unavailable" ? (
+          <span className="text-[11px] text-zinc-500">Live count unavailable</span>
+        ) : (
+          <span className="text-[11px] text-zinc-300">
+            {participants?.length === 0 ? "Be the first inside" : `${participants?.length ?? 0} inside`}
           </span>
         )}
       </div>
-      <span className="text-[10px] text-zinc-400">
-        {participants === null ? "Connecting…" : `${participants.length} inside`}
-      </span>
+      {presenceStatus === "live" && (
+        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-200/80">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+          Live
+        </span>
+      )}
     </div>
   );
 }
@@ -257,60 +288,103 @@ export function RoomDirectory({
   function renderRoomList(rooms: ListedRoom[], isPrivate: boolean) {
     if (isLoading) {
       return (
-        <div className="flex items-center justify-center gap-2 py-5 text-xs text-zinc-500">
-          <LoaderCircle size={14} className="animate-spin" />
-          Finding rooms…
+        <div className="grid gap-3 sm:grid-cols-2" aria-label="Loading rooms">
+          {[0, 1].map((item) => (
+            <div key={item} className="overflow-hidden rounded-2xl border border-white/[.07] bg-white/[.02]">
+              <div className="aspect-[1.8] animate-pulse bg-white/[.04]" />
+              <div className="space-y-2 p-3">
+                <div className="h-3 w-2/3 animate-pulse rounded bg-white/[.06]" />
+                <div className="h-2.5 w-1/2 animate-pulse rounded bg-white/[.04]" />
+              </div>
+            </div>
+          ))}
         </div>
       );
     }
     if (rooms.length === 0) {
+      if (loadError) return null;
       return (
-        <p className="rounded-lg border border-dashed border-white/[.08] px-3 py-4 text-center text-xs text-zinc-500">
-          No {isPrivate ? "private" : "public"} rooms yet. Create one to get started.
-        </p>
+        <div className="rounded-2xl border border-dashed border-white/[.09] bg-white/[.015] px-4 py-7 text-center">
+          <span className="mx-auto grid h-10 w-10 place-items-center rounded-xl border border-white/[.08] bg-white/[.03] text-zinc-400">
+            {isPrivate ? <LockKeyhole size={17} /> : <Globe2 size={17} />}
+          </span>
+          <p className="mt-3 text-sm font-medium text-zinc-300">It’s quiet in here</p>
+          <p className="mt-1 text-xs text-zinc-500">
+            No {isPrivate ? "private" : "public"} rooms yet. Start a room and invite your friends.
+          </p>
+        </div>
       );
     }
 
     return (
-      <ul className="max-h-44 space-y-2 overflow-y-auto pr-1">
+      <ul className="grid gap-3 sm:grid-cols-2">
         {rooms.map((room) => (
-          <li key={room.id} className="flex items-center gap-3 rounded-xl border border-white/[.07] bg-black/15 px-3 py-2.5 transition hover:border-amber-100/20 hover:bg-white/[.025]">
-            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${
-              isPrivate ? "bg-amber-100/[.07] text-amber-100" : "bg-emerald-100/[.07] text-emerald-200"
-            }`}>
-              {isPrivate ? <LockKeyhole size={15} /> : <Globe2 size={15} />}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-zinc-200">{room.name}</p>
-              <p className="mt-0.5 flex items-center gap-1 text-[10px] text-zinc-500">
-                <Clock3 size={10} />
-                {new Date(room.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
-              </p>
+          <li key={room.id} className="group overflow-hidden rounded-2xl border border-white/[.08] bg-black/20 transition duration-200 hover:-translate-y-0.5 hover:border-emerald-100/20 hover:bg-white/[.025]">
+            <div className="relative aspect-[1.8] overflow-hidden bg-[#17201a]">
+              {room.coverImageUrl ? (
+                <Image
+                  src={room.coverImageUrl}
+                  alt={`${room.name} room cover`}
+                  fill
+                  unoptimized
+                  sizes="(max-width: 640px) 90vw, 320px"
+                  className="object-cover transition duration-500 group-hover:scale-[1.035]"
+                />
+              ) : (
+                <div className="absolute inset-0 overflow-hidden bg-[radial-gradient(ellipse_at_75%_5%,rgba(202,167,105,.24),transparent_38%),linear-gradient(135deg,#243129,#101612_65%)]">
+                  <div className="absolute -right-8 -top-14 h-44 w-44 rounded-full border border-white/[.06]" />
+                  <div className="absolute -right-1 -top-7 h-32 w-32 rounded-full border border-white/[.06]" />
+                  <div className="absolute bottom-3 left-4 flex items-center gap-2 text-white/50">
+                    <ImageIcon size={14} />
+                    <span className="text-[10px] font-semibold uppercase tracking-[.18em]">Movie night</span>
+                  </div>
+                </div>
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/20" />
+              <span className={`absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium backdrop-blur-md ${
+                isPrivate
+                  ? "border-amber-100/20 bg-black/45 text-amber-100"
+                  : "border-emerald-100/20 bg-black/45 text-emerald-100"
+              }`}>
+                {isPrivate ? <LockKeyhole size={11} /> : <Globe2 size={11} />}
+                {isPrivate ? "Private" : "Public"}
+              </span>
+            </div>
+            <div className="p-3.5">
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-zinc-100">{room.name}</p>
+                  <p className="mt-1 flex items-center gap-1 text-[10px] text-zinc-500">
+                    <Clock3 size={10} />
+                    Created {new Date(room.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isPrivate) {
+                      setSelectedRoom(room);
+                      setPassword("");
+                      setPasswordError("");
+                    } else {
+                      joinPublicRoom(room);
+                    }
+                  }}
+                  className="holiday-button-quiet inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-2 text-[11px] font-semibold"
+                >
+                  {isPrivate ? "Unlock" : "Join"}
+                  <ArrowRight size={12} />
+                </button>
+              </div>
               {room.canViewParticipants ? (
                 <RoomParticipantBubbles roomId={room.id} observerId={observerId} />
               ) : (
-                <p className="mt-2 flex items-center gap-1 text-[10px] text-zinc-500">
-                  <LockKeyhole size={10} />
+                <p className="mt-3 flex items-center gap-1.5 text-[11px] text-zinc-500">
+                  <LockKeyhole size={11} />
                   Unlock to see who’s inside
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (isPrivate) {
-                  setSelectedRoom(room);
-                  setPassword("");
-                  setPasswordError("");
-                } else {
-                  joinPublicRoom(room);
-                }
-              }}
-              className="holiday-button-quiet inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold"
-            >
-              {isPrivate ? "Unlock" : "Join"}
-              <ArrowRight size={12} />
-            </button>
           </li>
         ))}
       </ul>
@@ -367,7 +441,19 @@ export function RoomDirectory({
             {renderRoomList(privateRooms, true)}
           </section>
 
-          {loadError && <p role="alert" className="text-xs text-rose-300">{loadError}</p>}
+          {loadError && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200/10 bg-rose-200/[.025] px-3 py-2.5">
+              <span className="text-xs text-rose-200/90">{loadError}</span>
+              <button
+                type="button"
+                onClick={() => void loadRooms(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[.06]"
+              >
+                <RefreshCw size={11} />
+                Retry
+              </button>
+            </div>
+          )}
         </div>
         <footer className="border-t border-white/[.08] px-4 py-3 text-center text-[10px] text-zinc-500">
           Private rooms stay locked until you enter their password.

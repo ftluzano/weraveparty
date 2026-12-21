@@ -1,7 +1,7 @@
 "use client";
 
 import Hyperbeam from "@hyperbeam/web";
-import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2 } from "lucide-react";
+import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, RefreshCw } from "lucide-react";
 import {
   FormEvent,
   forwardRef,
@@ -66,6 +66,9 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
+  const [browserError, setBrowserError] = useState("");
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
   const [isHostControlReady, setIsHostControlReady] = useState(false);
@@ -116,6 +119,20 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
         const client = await Hyperbeam(container, room.embedUrl, {
           ...(room.adminToken ? { adminToken: room.adminToken } : {}),
           delegateKeyboard: true,
+          onConnectionStateChange: ({ state }) => {
+            if (disposed) return;
+            setConnectionState(state);
+            if (state === "playing") setBrowserError("");
+          },
+          onDisconnect: ({ type }) => {
+            if (disposed) return;
+            setConnectionState("failed");
+            setBrowserError(
+              type === "kicked"
+                ? "You were disconnected from the shared browser."
+                : "The shared browser session ended. Try reconnecting.",
+            );
+          },
         });
         if (disposed) {
           client.destroy();
@@ -150,7 +167,10 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
         console.error("Could not connect to the Hyperbeam browser.", {
           errorType: reason instanceof Error ? reason.name : "UnknownError",
         });
-        if (!disposed) setError("The shared browser could not be loaded. Refresh the page to try again.");
+        if (!disposed) {
+          setConnectionState("failed");
+          setBrowserError("The shared browser could not be loaded.");
+        }
       }
     }
 
@@ -160,7 +180,19 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+  }, [connectionAttempt, onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+
+  function retryBrowserConnection() {
+    setBrowserError("");
+    setConnectionState("reconnecting");
+    const client = clientRef.current;
+    if (client) {
+      client.reconnect();
+    } else {
+      setIsReady(false);
+      setConnectionAttempt((attempt) => attempt + 1);
+    }
+  }
 
   async function retryHostControl() {
     const client = clientRef.current;
@@ -291,7 +323,15 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-zinc-100">WeRaveParty</p>
-            <p className="text-[11px] text-zinc-500">{isReady ? "Shared browser" : "Connecting browser…"}</p>
+            <p className="text-[11px] text-zinc-500">
+              {connectionState === "playing"
+                ? "Shared browser"
+                : connectionState === "reconnecting"
+                  ? "Reconnecting…"
+                  : connectionState === "failed"
+                    ? "Connection issue"
+                    : "Connecting browser…"}
+            </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -414,11 +454,40 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 <span className="browser-fullscreen-exit-label hidden sm:inline">Exit full screen</span>
               </button>
             )}
-            {!isReady && !error && (
+            {!isReady && connectionState !== "failed" && (
               <div className="absolute inset-0 grid place-items-center bg-[#0b0b0d]">
                 <div className="flex flex-col items-center gap-3 text-sm text-zinc-400">
                   <LoaderCircle size={24} className="animate-spin text-accent" />
                   Starting the shared browser…
+                </div>
+              </div>
+            )}
+            {isReady && (connectionState === "connecting" || connectionState === "reconnecting") && (
+              <div className="absolute inset-0 z-10 grid place-items-center bg-black/55 backdrop-blur-[2px]">
+                <div role="status" className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#101512]/90 px-4 py-3 text-sm text-zinc-200 shadow-xl">
+                  <LoaderCircle size={16} className="animate-spin text-emerald-200" />
+                  {connectionState === "reconnecting" ? "Reconnecting to the shared browser…" : "Connecting to the shared browser…"}
+                </div>
+              </div>
+            )}
+            {connectionState === "failed" && (
+              <div className="absolute inset-0 z-10 grid place-items-center bg-[#080b0a]/90 p-5 text-center backdrop-blur-sm">
+                <div className="max-w-sm">
+                  <span className="mx-auto grid h-11 w-11 place-items-center rounded-full border border-rose-200/15 bg-rose-200/[.06] text-rose-200">
+                    <RefreshCw size={18} />
+                  </span>
+                  <p className="mt-4 text-sm font-semibold text-white">The shared browser lost connection</p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                    {browserError || "Check your connection, then try again."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retryBrowserConnection}
+                    className="holiday-button-primary mt-4 inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold"
+                  >
+                    <RefreshCw size={13} />
+                    Retry connection
+                  </button>
                 </div>
               </div>
             )}

@@ -95,12 +95,14 @@ Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CL
 
 If room creation reports `no such table: rooms`, the production Turso database has not been initialized. Put the production `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from Vercel in your local, git-ignored `.env.local`, then run `npm run db:push` from this project. The Drizzle config loads `.env.local` and applies the schema to that database; never commit or share the token.
 
-Run `npm run db:push` after deploying schema changes. The current schema adds `is_public`, `password_hash`, and `hyperbeam_key_slot` columns to `rooms`, adds `avatar_url`, `image_data`, `image_mime_type`, `reply_to_message_id`, and `is_pinned` columns to `messages`, and creates the `message_reactions`, `profiles`, `verification_requests`, `room_nicknames`, `nickname_change_limits`, `room_capacity_slots`, and `room_kicks` tables. If applying manually in the Turso SQL Console, run each statement only if that column/table does not already exist:
+Run `npm run db:push` after deploying schema changes. The current schema adds `is_public`, `password_hash`, `hyperbeam_key_slot`, `cover_image_data`, and `cover_image_mime_type` columns to `rooms`, adds `avatar_url`, `image_data`, `image_mime_type`, `reply_to_message_id`, and `is_pinned` columns to `messages`, and creates the `message_reactions`, `profiles`, `verification_requests`, `room_nicknames`, `nickname_change_limits`, `room_capacity_slots`, and `room_kicks` tables. If applying manually in the Turso SQL Console, run each statement only if that column/table does not already exist:
 
 ```sql
 ALTER TABLE rooms ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE rooms ADD COLUMN password_hash TEXT;
 ALTER TABLE rooms ADD COLUMN hyperbeam_key_slot INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE rooms ADD COLUMN cover_image_data TEXT;
+ALTER TABLE rooms ADD COLUMN cover_image_mime_type TEXT;
 ALTER TABLE messages ADD COLUMN avatar_url TEXT;
 ALTER TABLE messages ADD COLUMN image_data TEXT;
 ALTER TABLE messages ADD COLUMN image_mime_type TEXT;
