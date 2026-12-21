@@ -465,8 +465,8 @@ export function ChatPanel({
               <div
                 role="group"
                 aria-label="React to message"
-                className={`absolute -top-9 z-30 flex items-center gap-1 rounded-full border border-white/10 bg-[#25272b] p-1 shadow-xl ${
-                  message.isMine ? "right-1" : "left-1"
+                className={`mb-1 flex max-w-full items-center gap-1 rounded-full border border-white/10 bg-[#25272b] p-1 shadow-xl ${
+                  message.isMine ? "self-end" : "self-start"
                 }`}
               >
                 {reactionOptions.map((emoji) => (
@@ -509,78 +509,76 @@ export function ChatPanel({
                 </span>
               )}
               <div className="relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%]">
-              <div
-                onDoubleClick={() => openReactionPicker(message.id)}
-                onPointerDown={(event) => startLongPress(event, message.id)}
-                onPointerUp={stopLongPress}
-                onPointerCancel={stopLongPress}
-                onPointerLeave={stopLongPress}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  openReactionPicker(message.id);
-                }}
-                className={`relative rounded-2xl px-3.5 py-2.5 text-sm leading-5 shadow-sm ${
-                  message.isMine
-                    ? "rounded-br-md bg-[#1688ff] text-white shadow-blue-950/30"
-                    : "rounded-bl-md border border-white/[.06] bg-[#2b2d31] text-zinc-100 shadow-black/20"
-                }`}
-              >
-                {message.imageUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setViewingImageUrl(message.imageUrl)}
-                    aria-label={`View ${message.username}'s image at full size`}
-                    className="mb-1 block max-w-full overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                  >
-                    <Image
-                      src={message.imageUrl}
-                      alt={`Image shared by ${message.username}`}
-                      width={640}
-                      height={480}
-                      unoptimized
-                      className="h-auto max-h-64 w-auto max-w-full rounded-xl object-contain"
-                    />
-                  </button>
-                )}
-                {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
-                <time className={`mt-1 block whitespace-nowrap text-right text-[9px] ${message.isMine ? "text-blue-100/75" : "text-zinc-400"}`}>
-                  {formatTime(message.createdAt)}
-                </time>
+                <div
+                  onDoubleClick={() => openReactionPicker(message.id)}
+                  onPointerDown={(event) => startLongPress(event, message.id)}
+                  onPointerUp={stopLongPress}
+                  onPointerCancel={stopLongPress}
+                  onPointerLeave={stopLongPress}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openReactionPicker(message.id);
+                  }}
+                  className={`relative rounded-2xl px-3.5 py-2.5 text-sm leading-5 shadow-sm ${
+                    message.isMine
+                      ? "rounded-br-md bg-[#1688ff] text-white shadow-blue-950/30"
+                      : "rounded-bl-md border border-white/[.06] bg-[#2b2d31] text-zinc-100 shadow-black/20"
+                  }`}
+                >
+                  {message.reactions.length > 0 && (
+                    <div className="mb-1 flex flex-wrap justify-end gap-1">
+                      {message.reactions.map(({ emoji, count }) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => void toggleReaction(message.id, emoji)}
+                          disabled={reactingMessageId === message.id}
+                          aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
+                          aria-pressed={message.myReaction === emoji}
+                          className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 py-0.5 text-xs shadow-sm transition hover:scale-105 disabled:opacity-50 ${
+                            message.myReaction === emoji
+                              ? "border-sky-300/50 bg-sky-400/15 text-sky-100"
+                              : "border-white/10 bg-[#202226] text-zinc-200"
+                          }`}
+                        >
+                          <span>{emoji}</span>
+                          <span className="text-[10px]">{count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {message.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setViewingImageUrl(message.imageUrl)}
+                      aria-label={`View ${message.username}'s image at full size`}
+                      className="mb-1 block max-w-full overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      <Image
+                        src={message.imageUrl}
+                        alt={`Image shared by ${message.username}`}
+                        width={640}
+                        height={480}
+                        unoptimized
+                        className="h-auto max-h-64 w-auto max-w-full rounded-xl object-contain"
+                      />
+                    </button>
+                  )}
+                  {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
+                  <time className={`mt-1 block whitespace-nowrap text-right text-[9px] ${message.isMine ? "text-blue-100/75" : "text-zinc-400"}`}>
+                    {formatTime(message.createdAt)}
+                  </time>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => openReactionPicker(message.id)}
                 aria-label={`Add a reaction to ${message.username}'s message`}
-                className={`absolute -top-2 hidden h-7 w-7 place-items-center rounded-full border border-white/10 bg-[#202226] text-zinc-300 shadow-lg transition hover:text-white group-hover:grid focus:grid ${
-                  message.isMine ? "-left-8" : "-right-8"
-                }`}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10 bg-[#202226] text-zinc-300 shadow-lg transition hover:text-white md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               >
                 <SmilePlus size={14} />
               </button>
             </div>
-            {message.reactions.length > 0 && (
-              <div className={`mt-1 flex flex-wrap gap-1 ${message.isMine ? "justify-end" : "justify-start"}`}>
-                {message.reactions.map(({ emoji, count }) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => void toggleReaction(message.id, emoji)}
-                    disabled={reactingMessageId === message.id}
-                    aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
-                    aria-pressed={message.myReaction === emoji}
-                    className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 py-0.5 text-xs shadow-sm transition hover:scale-105 disabled:opacity-50 ${
-                      message.myReaction === emoji
-                        ? "border-sky-300/50 bg-sky-400/15 text-sky-100"
-                        : "border-white/10 bg-[#202226] text-zinc-200"
-                    }`}
-                  >
-                    <span>{emoji}</span>
-                    <span className="text-[10px]">{count}</span>
-                  </button>
-                ))}
-              </div>
-            )}
           </article>
         ))}
         <div ref={bottomRef} />
