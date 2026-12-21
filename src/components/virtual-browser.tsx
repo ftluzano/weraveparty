@@ -1,7 +1,7 @@
 "use client";
 
 import Hyperbeam from "@hyperbeam/web";
-import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, RefreshCw } from "lucide-react";
+import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import {
   FormEvent,
   forwardRef,
@@ -22,6 +22,8 @@ type RoomDetails = {
   embedUrl: string;
   adminToken?: string;
 };
+
+type PictureInPictureTrackType = "audio" | "video";
 
 async function readJsonResponse(response: Response): Promise<unknown> {
   const body = await response.text();
@@ -65,10 +67,18 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   function VirtualBrowser({ room, onBrowserUserId, onFullscreenChange }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
+  const pictureInPictureVideoRef = useRef<HTMLVideoElement>(null);
+  const pictureInPictureStreamRef = useRef<MediaStream | null>(null);
+  const pictureInPictureTracksRef = useRef<Partial<Record<PictureInPictureTrackType, MediaStreamTrack>>>({});
+  const pictureInPictureVolumeRef = useRef<number | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
   const [browserError, setBrowserError] = useState("");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const [hasPictureInPictureVideo, setHasPictureInPictureVideo] = useState(false);
+  const [isPictureInPicture, setIsPictureInPicture] = useState(false);
+  const [supportsPictureInPicture, setSupportsPictureInPicture] = useState(false);
+  const [pictureInPictureError, setPictureInPictureError] = useState("");
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
   const [isHostControlReady, setIsHostControlReady] = useState(false);
@@ -83,6 +93,58 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const [isSendingInvite, setIsSendingInvite] = useState(false);
   const browserStageRef = useRef<HTMLDivElement>(null);
   const isFullscreen = isNativeFullscreen || isFallbackFullscreen;
+
+  const attachPictureInPictureTrack = useCallback((type: PictureInPictureTrackType, track: MediaStreamTrack) => {
+    const stream = pictureInPictureStreamRef.current ?? new MediaStream();
+    pictureInPictureStreamRef.current = stream;
+    const previousTrack = pictureInPictureTracksRef.current[type];
+    if (previousTrack) stream.removeTrack(previousTrack);
+    pictureInPictureTracksRef.current[type] = track;
+    stream.addTrack(track);
+
+    const video = pictureInPictureVideoRef.current;
+    if (video && video.srcObject !== stream) video.srcObject = stream;
+    if (type === "video") {
+      setHasPictureInPictureVideo(true);
+      if (video) {
+        void video.play().then(() => setPictureInPictureError("")).catch((reason: unknown) => {
+          console.error("Could not start the picture-in-picture video.", {
+            errorType: reason instanceof Error ? reason.name : "UnknownError",
+          });
+          setPictureInPictureError("The PiP video could not start. Try again once the shared browser is playing.");
+        });
+      }
+    }
+
+    track.addEventListener("ended", () => {
+      if (pictureInPictureTracksRef.current[type] !== track) return;
+      stream.removeTrack(track);
+      delete pictureInPictureTracksRef.current[type];
+      if (type === "video") setHasPictureInPictureVideo(false);
+    }, { once: true });
+  }, []);
+
+  useEffect(() => {
+    setSupportsPictureInPicture(document.pictureInPictureEnabled);
+  }, []);
+
+  useEffect(() => {
+    const video = pictureInPictureVideoRef.current;
+    if (!video) return;
+
+    function handlePictureInPictureExit() {
+      setIsPictureInPicture(false);
+      const currentVideo = pictureInPictureVideoRef.current;
+      if (currentVideo) currentVideo.muted = true;
+      if (pictureInPictureVolumeRef.current !== null) {
+        if (clientRef.current) clientRef.current.volume = pictureInPictureVolumeRef.current;
+        pictureInPictureVolumeRef.current = null;
+      }
+    }
+
+    video.addEventListener("leavepictureinpicture", handlePictureInPictureExit);
+    return () => video.removeEventListener("leavepictureinpicture", handlePictureInPictureExit);
+  }, []);
 
   useEffect(() => {
     function syncFullscreenState() {
@@ -113,12 +175,19 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     const currentContainer = containerRef.current;
     if (!currentContainer) return;
     const container: HTMLDivElement = currentContainer;
+    const pictureInPictureVideo = pictureInPictureVideoRef.current;
 
     async function connect() {
       try {
         const client = await Hyperbeam(container, room.embedUrl, {
           ...(room.adminToken ? { adminToken: room.adminToken } : {}),
           delegateKeyboard: true,
+          videoTrackCb: (track) => {
+            if (!disposed) attachPictureInPictureTrack("video", track);
+          },
+          audioTrackCb: (track) => {
+            if (!disposed) attachPictureInPictureTrack("audio", track);
+          },
           onConnectionStateChange: ({ state }) => {
             if (disposed) return;
             setConnectionState(state);
@@ -177,10 +246,69 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     void connect();
     return () => {
       disposed = true;
+      if (pictureInPictureVideo && document.pictureInPictureElement === pictureInPictureVideo) {
+        void document.exitPictureInPicture().catch((reason: unknown) => {
+          console.error("Could not close picture-in-picture after disconnect.", {
+            errorType: reason instanceof Error ? reason.name : "UnknownError",
+          });
+        });
+      }
+      if (pictureInPictureVideo) {
+        pictureInPictureVideo.pause();
+        pictureInPictureVideo.srcObject = null;
+      }
+      pictureInPictureTracksRef.current = {};
+      pictureInPictureStreamRef.current = null;
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [connectionAttempt, onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+  }, [attachPictureInPictureTrack, connectionAttempt, onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+
+  async function togglePictureInPicture() {
+    const video = pictureInPictureVideoRef.current;
+    if (!video || !supportsPictureInPicture || !hasPictureInPictureVideo) {
+      setPictureInPictureError("Picture-in-picture is not available in this browser.");
+      return;
+    }
+    if (document.pictureInPictureElement === video) {
+      try {
+        await document.exitPictureInPicture();
+      } catch (reason) {
+        console.error("Could not exit picture-in-picture.", {
+          errorType: reason instanceof Error ? reason.name : "UnknownError",
+        });
+        setPictureInPictureError("Could not close the picture-in-picture window.");
+      }
+      return;
+    }
+    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      setPictureInPictureError("The shared browser video is still starting. Try again in a moment.");
+      return;
+    }
+
+    const client = clientRef.current;
+    if (client && pictureInPictureTracksRef.current.audio) {
+      pictureInPictureVolumeRef.current = client.volume;
+      client.volume = 0;
+      video.muted = false;
+    }
+
+    try {
+      await video.requestPictureInPicture();
+      setPictureInPictureError("");
+      setIsPictureInPicture(true);
+    } catch (reason) {
+      if (pictureInPictureVolumeRef.current !== null && client) {
+        client.volume = pictureInPictureVolumeRef.current;
+        pictureInPictureVolumeRef.current = null;
+      }
+      video.muted = true;
+      console.error("Could not enter picture-in-picture.", {
+        errorType: reason instanceof Error ? reason.name : "UnknownError",
+      });
+      setPictureInPictureError("Picture-in-picture could not start. Your browser may not support it for this stream.");
+    }
+  }
 
   function retryBrowserConnection() {
     setBrowserError("");
@@ -386,6 +514,26 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           )}
           <button
             type="button"
+            onClick={() => void togglePictureInPicture()}
+            disabled={!supportsPictureInPicture || !hasPictureInPictureVideo}
+            aria-label={isPictureInPicture ? "Exit picture-in-picture" : "Picture-in-picture"}
+            aria-pressed={isPictureInPicture}
+            title={
+              !supportsPictureInPicture
+                ? "Picture-in-picture is not supported in this browser"
+                : !hasPictureInPictureVideo
+                  ? "Waiting for the shared browser video"
+                  : isPictureInPicture
+                    ? "Exit picture-in-picture"
+                    : "Open picture-in-picture"
+            }
+            className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <PictureInPicture2 size={14} />
+            <span className="hidden sm:inline">PiP</span>
+          </button>
+          <button
+            type="button"
             onClick={() => void toggleFullscreen()}
             aria-label={isFullscreen ? "Exit full screen" : "View browser full screen"}
             title={isFullscreen ? "Exit full screen" : "View browser full screen"}
@@ -438,6 +586,16 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           </div>
           <div className="relative min-h-0 flex-1 bg-black">
             <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+            <video
+              ref={pictureInPictureVideoRef}
+              autoPlay
+              muted
+              playsInline
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 z-[1] h-full w-full bg-black object-contain ${
+                hasPictureInPictureVideo ? "opacity-100" : "opacity-0"
+              }`}
+            />
             {isFullscreen && (
               <button
                 type="button"
@@ -506,6 +664,11 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                   {isGrantingHostControl && <LoaderCircle size={12} className="animate-spin" />}
                   Retry
                 </button>
+              </div>
+            )}
+            {pictureInPictureError && (
+              <div role="alert" className="absolute bottom-3 left-3 right-3 z-20 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100 shadow-lg">
+                {pictureInPictureError}
               </div>
             )}
             {error && (

@@ -38,6 +38,8 @@ Public room links let anyone join without signing in. Private rooms require the 
 
 Nicknames are room-local. The People list shows active participants and identifies the host; the host can toggle their own browser control, grant or revoke control for individual viewers, and remove participants. Removed members are blocked from rejoining that room until it closes. Apply the updated database schema with `npm run db:push` before deploying. Pusher presence authorization is handled by `/api/pusher/auth`.
 
+The shared browser includes a Picture-in-Picture control on browsers that support native video PiP. Availability depends on the viewer's browser and device.
+
 The room lobby shows live participant avatars and counts for public rooms and private rooms the viewer has unlocked. Locked private-room rosters stay hidden.
 
 Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum four characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.

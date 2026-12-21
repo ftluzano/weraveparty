@@ -192,6 +192,8 @@ export function ChatPanel({
   const lastTypingSentAtRef = useRef(0);
   const messageCountRef = useRef(0);
   const shouldAutoScrollRef = useRef(true);
+  const usernameRef = useRef(username);
+  usernameRef.current = username;
 
   useEffect(() => {
     if (!guestId) return;
@@ -212,7 +214,7 @@ export function ChatPanel({
       channelAuthorization: {
         endpoint: "/api/pusher/auth",
         transport: "ajax",
-        paramsProvider: () => ({ roomId, guestId, name: username }),
+        paramsProvider: () => ({ roomId, guestId, name: usernameRef.current }),
       },
     });
     const channelName = `private-room-${roomId}`;
@@ -258,7 +260,7 @@ export function ChatPanel({
     channel.bind("client-typing", (incoming: unknown) => {
       if (!isRecord(incoming) || typeof incoming.username !== "string") return;
       const typingUsername = incoming.username.trim().slice(0, 40);
-      if (!typingUsername || typingUsername === username) return;
+      if (!typingUsername || typingUsername === usernameRef.current) return;
 
       const previousTimeout = typingTimeouts.get(typingUsername);
       if (previousTimeout !== undefined) window.clearTimeout(previousTimeout);
@@ -356,7 +358,7 @@ export function ChatPanel({
       pusher.unsubscribe(channelName);
       pusher.disconnect();
     };
-  }, [guestId, roomId, username]);
+  }, [guestId, roomId]);
 
   useEffect(() => {
     if (messages.length > messageCountRef.current && shouldAutoScrollRef.current) {

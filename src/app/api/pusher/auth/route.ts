@@ -22,11 +22,19 @@ export async function POST(request: Request) {
 
   const socketId = formData.get("socket_id");
   const channelName = formData.get("channel_name");
-  const roomId = formData.get("roomId");
+  const requestedRoomId = formData.get("roomId");
   const browserUserId = formData.get("browserUserId");
   const guestId = formData.get("guestId");
   const isObserver = formData.get("observer") === "true";
   const requestedName = getSafeProfileName(formData.get("name")) ?? "Guest";
+  const channelRoomId = typeof channelName === "string"
+    ? /^presence-room-([A-Za-z0-9_-]+)$/.exec(channelName)?.[1]
+    : undefined;
+  const roomId = typeof requestedRoomId === "string"
+    ? requestedRoomId
+    : isObserver
+      ? channelRoomId
+      : undefined;
 
   if (
     typeof socketId !== "string" ||

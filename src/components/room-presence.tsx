@@ -1,7 +1,7 @@
 "use client";
 
 import Pusher, { type PresenceChannel } from "pusher-js";
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { isUserBadgeType, type UserBadgeType } from "@/lib/badge-types";
 import { isRecord } from "@/lib/validation";
 
@@ -66,6 +66,11 @@ export function RoomPresence({
   onError: (message: string) => void;
   onKicked: () => void;
 }) {
+  const nameRef = useRef(name);
+  nameRef.current = name;
+  const memberIdRef = useRef(memberId);
+  memberIdRef.current = memberId;
+
   useEffect(() => {
     const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
     const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
@@ -83,7 +88,7 @@ export function RoomPresence({
         paramsProvider: () => ({
           roomId,
           guestId,
-          name,
+          name: nameRef.current,
           browserUserId,
         }),
       },
@@ -136,7 +141,7 @@ export function RoomPresence({
       onMembersChange((currentMembers) =>
         currentMembers.filter((member) => member.id !== payload.memberId),
       );
-      if (payload.memberId === memberId) onKicked();
+      if (payload.memberId === memberIdRef.current) onKicked();
     });
     channel.bind("pusher:subscription_error", () => {
       onError("Could not load room participants. Check the room connection and try again.");
@@ -207,7 +212,7 @@ export function RoomPresence({
       pusher.unsubscribe(`presence-room-${roomId}`);
       pusher.disconnect();
     };
-  }, [browserUserId, guestId, memberId, name, onError, onKicked, onMembersChange, roomId]);
+  }, [browserUserId, guestId, onError, onKicked, onMembersChange, roomId]);
 
   return null;
 }

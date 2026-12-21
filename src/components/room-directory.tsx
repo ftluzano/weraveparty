@@ -59,35 +59,32 @@ function readRooms(value: unknown): ListedRoom[] {
 
 function RoomParticipantBubbles({
   roomId,
-  observerId,
+  pusher,
 }: {
   roomId: string;
-  observerId: string;
+  pusher: Pusher | null;
 }) {
   const [participants, setParticipants] = useState<RoomParticipant[] | null>(null);
   const [presenceStatus, setPresenceStatus] = useState<"connecting" | "live" | "unavailable">("connecting");
 
   useEffect(() => {
-    const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
-    const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
-    if (!key || !cluster || !observerId) {
+    if (!pusher) {
       setPresenceStatus("unavailable");
       return;
     }
 
     setParticipants(null);
     setPresenceStatus("connecting");
-    const pusher = new Pusher(key, {
-      cluster,
-      channelAuthorization: {
-        endpoint: "/api/pusher/auth",
-        transport: "ajax",
-        paramsProvider: () => ({ roomId, guestId: observerId, observer: "true" }),
-      },
-    });
     const channelName = `presence-room-${roomId}`;
     const channel = pusher.subscribe(channelName) as PresenceChannel;
     const unavailableTimer = window.setTimeout(() => setPresenceStatus("unavailable"), 10_000);
+    const handleConnectionStateChange = (states: { current: string }) => {
+      if (states.current === "failed" || states.current === "unavailable") {
+        setPresenceStatus("unavailable");
+      } else if (states.current === "connecting" || states.current === "connected") {
+        setPresenceStatus("connecting");
+      }
+    };
 
     function syncParticipants() {
       const current: RoomParticipant[] = [];
@@ -126,14 +123,15 @@ function RoomParticipantBubbles({
       window.clearTimeout(unavailableTimer);
       setPresenceStatus("unavailable");
     });
+    pusher.connection.bind("state_change", handleConnectionStateChange);
 
     return () => {
       window.clearTimeout(unavailableTimer);
       channel.unbind_all();
       pusher.unsubscribe(channelName);
-      pusher.disconnect();
+      pusher.connection.unbind("state_change", handleConnectionStateChange);
     };
-  }, [observerId, roomId]);
+  }, [pusher, roomId]);
 
   const visibleParticipants = participants?.slice(0, 3) ?? [];
   const remainingCount = Math.max(0, (participants?.length ?? 0) - visibleParticipants.length);
@@ -205,10 +203,30 @@ export function RoomDirectory({
   const [passwordError, setPasswordError] = useState("");
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [observerId, setObserverId] = useState("");
+  const [presenceClient, setPresenceClient] = useState<Pusher | null>(null);
 
   useEffect(() => {
     setObserverId(crypto.randomUUID());
   }, []);
+
+  useEffect(() => {
+    const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
+    const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
+    if (!key || !cluster || !observerId) return;
+
+    const pusher = new Pusher(key, {
+      cluster,
+      channelAuthorization: {
+        endpoint: "/api/pusher/auth",
+        transport: "ajax",
+        paramsProvider: () => ({ guestId: observerId, observer: "true" }),
+      },
+    });
+    setPresenceClient(pusher);
+    return () => {
+      pusher.disconnect();
+    };
+  }, [observerId]);
 
   const loadRooms = useCallback(async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
@@ -377,7 +395,7 @@ export function RoomDirectory({
                 </button>
               </div>
               {room.canViewParticipants ? (
-                <RoomParticipantBubbles roomId={room.id} observerId={observerId} />
+                <RoomParticipantBubbles roomId={room.id} pusher={presenceClient} />
               ) : (
                 <p className="mt-3 flex items-center gap-1.5 text-[11px] text-zinc-500">
                   <LockKeyhole size={11} />
