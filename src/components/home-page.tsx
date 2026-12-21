@@ -1,7 +1,6 @@
 "use client";
 
 import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
-import { getRegionInfo } from "@hyperbeam/web";
 import { ArrowDown, ArrowRight, Gift, Globe2, Link2, LoaderCircle, LockKeyhole, Snowflake } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -65,6 +64,7 @@ export function HomePage() {
         if (isHyperbeamRegion(cachedRegion)) {
           region = cachedRegion;
         } else {
+          const { getRegionInfo } = await import("@hyperbeam/web");
           let timeoutId: number | undefined;
           const regionInfo = await Promise.race([
             getRegionInfo(),
