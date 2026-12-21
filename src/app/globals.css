@@ -183,6 +183,13 @@ button {
   min-height: 0;
 }
 
+@media (orientation: landscape) and (max-height: 500px) {
+  .room-header-status,
+  .browser-fullscreen-exit-label {
+    display: none !important;
+  }
+}
+
 .holiday-kicker {
   display: inline-flex;
   align-items: center;

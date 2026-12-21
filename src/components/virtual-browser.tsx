@@ -386,7 +386,7 @@ export function VirtualBrowser({
                 }}
               >
                 <Minimize2 size={15} />
-                <span className="hidden sm:inline">Exit full screen</span>
+                <span className="browser-fullscreen-exit-label hidden sm:inline">Exit full screen</span>
               </button>
             )}
             {!isReady && !error && (
