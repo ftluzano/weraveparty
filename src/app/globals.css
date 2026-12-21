@@ -183,10 +183,17 @@ button {
   min-height: 0;
 }
 
-@media (orientation: landscape) and (max-height: 500px) {
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 950px) {
   .room-header-status,
+  .room-header-title,
+  .room-header-controls,
+  .virtual-browser-toolbar,
   .browser-fullscreen-exit-label {
     display: none !important;
+  }
+
+  .room-landscape-fullscreen-button {
+    display: inline-flex !important;
   }
 }
 
@@ -202,6 +209,17 @@ button {
   font-size: 0.68rem;
   font-weight: 650;
   letter-spacing: 0.16em;
+}
+
+@media (max-width: 639px) {
+  .room-header-fullscreen .room-header-title,
+  .room-header-fullscreen .room-header-controls {
+    display: none !important;
+  }
+
+  .room-header-fullscreen .room-landscape-fullscreen-button {
+    display: inline-flex !important;
+  }
 }
 
 .holiday-gradient-text {

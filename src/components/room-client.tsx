@@ -5,9 +5,11 @@ import {
   ArrowLeft,
   Check,
   Clock3,
+  Expand,
   LockKeyhole,
   LoaderCircle,
   MessageCircle,
+  Minimize2,
   Radio,
   Settings,
   Shield,
@@ -17,12 +19,12 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatPanel } from "@/components/chat-panel";
 import { ProfileSettings } from "@/components/profile-settings";
 import { RoomPresence, type RoomMember } from "@/components/room-presence";
 import { UserBadge } from "@/components/user-badge";
-import { VirtualBrowser } from "@/components/virtual-browser";
+import { VirtualBrowser, type VirtualBrowserHandle } from "@/components/virtual-browser";
 import { isRecord } from "@/lib/validation";
 
 type RoomDetails = {
@@ -75,6 +77,8 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [controlError, setControlError] = useState("");
   const [error, setError] = useState("");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
+  const virtualBrowserRef = useRef<VirtualBrowserHandle>(null);
   const handleKicked = useCallback(() => setIsKicked(true), []);
 
   useEffect(() => {
@@ -453,8 +457,10 @@ export function RoomClient({ roomId }: { roomId: string }) {
           onKicked={handleKicked}
         />
       )}
-      <header className="relative z-20 flex min-h-16 items-center justify-between gap-3 border-b border-white/[.07] bg-black/10 px-4 backdrop-blur-md sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className={`relative z-20 flex min-h-16 items-center justify-between gap-3 border-b border-white/[.07] bg-black/10 px-4 backdrop-blur-md sm:px-6 ${
+        isBrowserFullscreen ? "room-header-fullscreen" : ""
+      }`}>
+        <div className="room-header-title flex min-w-0 items-center gap-3">
           <Link href="/" aria-label="Back to home" className="holiday-button-quiet grid h-9 w-9 shrink-0 place-items-center rounded-lg text-zinc-400">
             <ArrowLeft size={17} />
           </Link>
@@ -481,7 +487,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="room-header-controls flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -516,7 +522,25 @@ export function RoomClient({ roomId }: { roomId: string }) {
             <Settings size={16} />
           </button>
           {user?.id && <ProfileSettings compact />}
+          <button
+            type="button"
+            onClick={() => virtualBrowserRef.current?.toggleFullscreen()}
+            aria-label={isBrowserFullscreen ? "Exit browser full screen" : "View browser full screen"}
+            title={isBrowserFullscreen ? "Exit browser full screen" : "View browser full screen"}
+            className="holiday-button-quiet grid h-9 w-9 place-items-center rounded-lg text-zinc-300 sm:hidden"
+          >
+            {isBrowserFullscreen ? <Minimize2 size={16} /> : <Expand size={16} />}
+          </button>
         </div>
+        <button
+          type="button"
+          onClick={() => virtualBrowserRef.current?.toggleFullscreen()}
+          aria-label={isBrowserFullscreen ? "Exit browser full screen" : "View browser full screen"}
+          className="room-landscape-fullscreen-button hidden h-10 items-center gap-2 rounded-lg border border-white/15 bg-black/75 px-3 text-xs font-medium text-white shadow-lg"
+        >
+          {isBrowserFullscreen ? <Minimize2 size={16} /> : <Expand size={16} />}
+          <span>{isBrowserFullscreen ? "Exit full screen" : "Full screen"}</span>
+        </button>
 
         {isPeopleOpen && (
           <section
@@ -617,8 +641,10 @@ export function RoomClient({ roomId }: { roomId: string }) {
 
       <div className="relative z-10 mx-auto grid w-full max-w-[1700px] flex-1 gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:p-5 xl:grid-cols-[minmax(0,1fr)_390px]">
         <VirtualBrowser
+          ref={virtualBrowserRef}
           room={room}
           onBrowserUserId={setBrowserUserId}
+          onFullscreenChange={setIsBrowserFullscreen}
         />
 
         <aside className="room-chat-surface flex h-[min(70dvh,620px)] min-h-[420px] flex-col overflow-hidden rounded-2xl border border-emerald-100/15 shadow-[0_24px_70px_rgba(0,0,0,.3)] lg:h-auto lg:min-h-0 lg:max-h-[calc(100vh-7.5rem)]">

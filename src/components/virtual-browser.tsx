@@ -2,7 +2,19 @@
 
 import Hyperbeam from "@hyperbeam/web";
 import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2 } from "lucide-react";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  FormEvent,
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+
+export type VirtualBrowserHandle = {
+  toggleFullscreen: () => void;
+};
 
 type RoomDetails = {
   id: string;
@@ -43,13 +55,14 @@ async function setBrowserControl(
   }
 }
 
-export function VirtualBrowser({
-  room,
-  onBrowserUserId,
-}: {
+type VirtualBrowserProps = {
   room: RoomDetails;
   onBrowserUserId: (userId: string) => void;
-}) {
+  onFullscreenChange?: (isFullscreen: boolean) => void;
+};
+
+export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserProps>(
+  function VirtualBrowser({ room, onBrowserUserId, onFullscreenChange }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -70,12 +83,18 @@ export function VirtualBrowser({
 
   useEffect(() => {
     function syncFullscreenState() {
-      setIsNativeFullscreen(document.fullscreenElement === browserStageRef.current);
+      const stage = browserStageRef.current;
+      const fullscreenElement = document.fullscreenElement;
+      setIsNativeFullscreen(Boolean(stage && fullscreenElement && stage.contains(fullscreenElement)));
     }
 
     document.addEventListener("fullscreenchange", syncFullscreenState);
     return () => document.removeEventListener("fullscreenchange", syncFullscreenState);
   }, []);
+
+  useEffect(() => {
+    onFullscreenChange?.(isFullscreen);
+  }, [isFullscreen, onFullscreenChange]);
 
   useEffect(() => {
     if (!isFallbackFullscreen) return;
@@ -197,7 +216,7 @@ export function VirtualBrowser({
     }
   }
 
-  async function toggleFullscreen() {
+  const toggleFullscreen = useCallback(async () => {
     const stage = browserStageRef.current;
     if (!stage) return;
 
@@ -206,7 +225,7 @@ export function VirtualBrowser({
       return;
     }
 
-    if (document.fullscreenElement === stage) {
+    if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
       try {
         await document.exitFullscreen();
       } catch (reason) {
@@ -226,7 +245,13 @@ export function VirtualBrowser({
     } catch {
       setIsFallbackFullscreen(true);
     }
-  }
+  }, [isFallbackFullscreen]);
+
+  useImperativeHandle(ref, () => ({
+    toggleFullscreen: () => {
+      void toggleFullscreen();
+    },
+  }), [toggleFullscreen]);
 
   async function sendEmailInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -262,7 +287,7 @@ export function VirtualBrowser({
 
   return (
     <section className="relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-emerald-100/10 bg-[#101512] shadow-[0_24px_70px_rgba(0,0,0,.24)]">
-      <div className="flex min-h-14 items-center justify-between gap-3 border-b border-white/[.07] px-3 sm:px-4">
+      <div className="virtual-browser-toolbar flex min-h-14 items-center justify-between gap-3 border-b border-white/[.07] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-zinc-100">WeRaveParty</p>
@@ -427,4 +452,5 @@ export function VirtualBrowser({
       </div>
     </section>
   );
-}
+  },
+);
