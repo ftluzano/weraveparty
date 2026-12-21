@@ -193,6 +193,7 @@ export function ChatPanel({
   const typingTimeoutsRef = useRef(new Map<string, number>());
   const lastTypingSentAtRef = useRef(0);
   const messageCountRef = useRef(0);
+  const newMessageIdsRef = useRef(new Set<string>());
   const shouldAutoScrollRef = useRef(true);
   const usernameRef = useRef(username);
   usernameRef.current = username;
@@ -224,7 +225,10 @@ export function ChatPanel({
     typingChannelRef.current = channel;
     channel.bind("new-message", (incoming: unknown) => {
       const message = readChatMessage(incoming);
-      if (message) setMessages((current) => mergeMessage(current, message));
+      if (message) {
+        newMessageIdsRef.current.add(message.id);
+        setMessages((current) => mergeMessage(current, message));
+      }
     });
     channel.bind("new-reaction", (incoming: unknown) => {
       if (
@@ -478,7 +482,10 @@ export function ChatPanel({
       }
 
       const sentMessage = readChatMessage(payload.message);
-      if (sentMessage) setMessages((current) => mergeMessage(current, sentMessage));
+      if (sentMessage) {
+        newMessageIdsRef.current.add(sentMessage.id);
+        setMessages((current) => mergeMessage(current, sentMessage));
+      }
       setDraft("");
       setReplyTarget(null);
       setSelectedImage(null);
@@ -637,13 +644,18 @@ export function ChatPanel({
           <article
             key={message.id}
             id={`chat-message-${message.id}`}
-            className={`group relative flex shrink-0 flex-col px-1 py-1 ${message.isMine ? "items-end" : "items-start"}`}
+            onAnimationEnd={(event) => {
+              if (event.target === event.currentTarget) newMessageIdsRef.current.delete(message.id);
+            }}
+            className={`group relative flex shrink-0 flex-col px-1 py-1 ${
+              message.isMine ? "items-end" : "items-start"
+            } ${newMessageIdsRef.current.has(message.id) ? "chat-message-pop" : ""}`}
           >
             {activeReactionMessageId === message.id && (
               <div
                 role="group"
                 aria-label="React to message"
-                className={`mb-1 flex max-w-full items-center gap-1 rounded-full border border-zinc-200 bg-white/95 p-1 shadow-xl shadow-black/20 ${
+                className={`chat-reaction-picker mb-1 flex max-w-full items-center gap-1 rounded-full border border-zinc-200 bg-white/95 p-1 shadow-xl shadow-black/20 ${
                   message.isMine ? "self-end" : "self-start"
                 }`}
               >
@@ -671,30 +683,6 @@ export function ChatPanel({
                 <UserBadge badgeType={message.badgeType} />
               </p>
             )}
-            {message.reactions.length > 0 && (
-              <div className={`mb-1 flex max-w-[86%] flex-wrap gap-1 ${
-                message.isMine ? "self-end mr-2 justify-end" : "ml-9 self-start"
-              }`}>
-                {message.reactions.map(({ emoji, count }) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => void toggleReaction(message.id, emoji)}
-                    disabled={reactingMessageId === message.id}
-                    aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
-                    aria-pressed={message.myReaction === emoji}
-                    className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 py-0.5 text-xs shadow-md shadow-black/10 transition hover:scale-105 disabled:opacity-50 ${
-                      message.myReaction === emoji
-                        ? "border-pink-300 bg-pink-100 text-pink-700"
-                        : "border-zinc-200 bg-white text-zinc-700"
-                    }`}
-                  >
-                    <span>{emoji}</span>
-                    <span className="text-[10px]">{count}</span>
-                  </button>
-                ))}
-              </div>
-            )}
             <div className={`flex w-full items-end gap-2 ${message.isMine ? "flex-row-reverse" : ""}`}>
               {!message.isMine && (
                 <span
@@ -710,7 +698,33 @@ export function ChatPanel({
                   {!message.avatarUrl && message.username.slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <div className="relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%]">
+              <div className={`relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%] ${
+                message.reactions.length > 0 ? "mt-3" : ""
+              }`}>
+                {message.reactions.length > 0 && (
+                  <div className={`absolute -top-3 z-10 flex max-w-[94%] flex-wrap gap-1 ${
+                    message.isMine ? "right-2 justify-end" : "left-2"
+                  }`}>
+                    {message.reactions.map(({ emoji, count }) => (
+                      <button
+                        key={`${emoji}-${count}`}
+                        type="button"
+                        onClick={() => void toggleReaction(message.id, emoji)}
+                        disabled={reactingMessageId === message.id}
+                        aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
+                        aria-pressed={message.myReaction === emoji}
+                        className={`chat-reaction-pop inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-full border px-2 text-xs shadow-lg shadow-black/20 transition hover:scale-110 active:scale-95 disabled:opacity-50 ${
+                          message.myReaction === emoji
+                            ? "border-sky-300 bg-sky-500 text-white"
+                            : "border-white bg-white text-zinc-700"
+                        }`}
+                      >
+                        <span>{emoji}</span>
+                        <span className="text-[10px] font-semibold">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div
                   onDoubleClick={() => openReactionPicker(message.id)}
                   onPointerDown={(event) => startLongPress(event, message.id)}

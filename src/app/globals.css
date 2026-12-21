@@ -399,6 +399,60 @@ button {
   animation: enter-up 700ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
+.chat-message-pop {
+  animation: chat-message-pop 340ms cubic-bezier(0.16, 0.85, 0.3, 1) both;
+}
+
+.chat-reaction-pop {
+  animation: chat-reaction-pop 260ms cubic-bezier(0.16, 0.85, 0.3, 1) both;
+}
+
+.chat-reaction-picker {
+  animation: chat-reaction-picker 170ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  transform-origin: center bottom;
+}
+
+@keyframes chat-message-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.005);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes chat-reaction-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0) scale(0.72);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes chat-reaction-picker {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 @keyframes ambient-shift {
   from {
     background-position: 0% 0%, 100% 0%, 0% 0%;
