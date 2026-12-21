@@ -1,4 +1,4 @@
-import { RoomClient } from "@/components/room-client";
+import { RoomClientLoader } from "@/components/room-client-loader";
 
 export default async function RoomPage({
   params,
@@ -6,5 +6,5 @@ export default async function RoomPage({
   params: Promise<{ roomId: string }>;
 }) {
   const { roomId } = await params;
-  return <RoomClient roomId={roomId} />;
+  return <RoomClientLoader roomId={roomId} />;
 }
