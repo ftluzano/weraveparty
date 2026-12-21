@@ -1,6 +1,6 @@
 "use client";
 
-import Hyperbeam from "@hyperbeam/web";
+import type Hyperbeam from "@hyperbeam/web";
 import { Expand, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import {
@@ -28,6 +28,7 @@ type RoomDetails = {
 };
 
 type PictureInPictureTrackType = "audio" | "video";
+type HyperbeamClient = Awaited<ReturnType<typeof Hyperbeam>>;
 type WebKitPictureInPictureVideo = HTMLVideoElement & {
   webkitPresentationMode?: "inline" | "picture-in-picture" | "fullscreen";
   webkitSetPresentationMode?: (mode: "inline" | "picture-in-picture") => void;
@@ -98,6 +99,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const [browserError, setBrowserError] = useState("");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [hasPictureInPictureVideo, setHasPictureInPictureVideo] = useState(false);
+  const [pictureInPictureTrackRevision, setPictureInPictureTrackRevision] = useState(0);
   const [isPictureInPicture, setIsPictureInPicture] = useState(false);
   const [supportsPictureInPicture, setSupportsPictureInPicture] = useState(false);
   const [pictureInPictureError, setPictureInPictureError] = useState("");
@@ -150,17 +152,26 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     } else {
       if (clientRef.current) clientRef.current.volume = 0;
     }
-    if (video && pictureInPictureTracksRef.current.video) {
-      playPictureInPictureStream(Boolean(pictureInPictureTracksRef.current.audio));
-    }
+    setPictureInPictureTrackRevision((revision) => revision + 1);
 
     track.addEventListener("ended", () => {
       if (pictureInPictureTracksRef.current[type] !== track) return;
       stream.removeTrack(track);
       delete pictureInPictureTracksRef.current[type];
       if (type === "video") setHasPictureInPictureVideo(false);
+      setPictureInPictureTrackRevision((revision) => revision + 1);
     }, { once: true });
-  }, [playPictureInPictureStream]);
+  }, []);
+
+  useEffect(() => {
+    if (connectionState !== "playing" || !hasPictureInPictureVideo) return;
+    playPictureInPictureStream(Boolean(pictureInPictureTracksRef.current.audio));
+  }, [
+    connectionState,
+    hasPictureInPictureVideo,
+    pictureInPictureTrackRevision,
+    playPictureInPictureStream,
+  ]);
 
   useEffect(() => {
     const video = pictureInPictureVideoRef.current as WebKitPictureInPictureVideo | null;
@@ -221,13 +232,13 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     let titleSyncTimeout: number | null = null;
     let titleSyncPromise: Promise<void> = Promise.resolve();
     let lastPublishedTitle: string | null | undefined;
-    let tabTrackingClient: Awaited<ReturnType<typeof Hyperbeam>> | null = null;
+    let tabTrackingClient: HyperbeamClient | null = null;
     const currentContainer = containerRef.current;
     if (!currentContainer) return;
     const container: HTMLDivElement = currentContainer;
     const pictureInPictureVideo = pictureInPictureVideoRef.current;
 
-    async function syncNowWatchingTitle(client: Awaited<ReturnType<typeof Hyperbeam>>) {
+    async function syncNowWatchingTitle(client: HyperbeamClient) {
       try {
         const tabs = await client.tabs.query({ active: true });
         const activeTab = tabs.find((tab) => tab.active);
@@ -266,7 +277,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       }
     }
 
-    function scheduleNowWatchingSync(client: Awaited<ReturnType<typeof Hyperbeam>>, delay = 500) {
+    function scheduleNowWatchingSync(client: HyperbeamClient, delay = 500) {
       if (disposed) return;
       if (titleSyncTimeout !== null) window.clearTimeout(titleSyncTimeout);
       titleSyncTimeout = window.setTimeout(() => {
@@ -290,7 +301,8 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
     async function connect() {
       try {
-        const client = await Hyperbeam(container, room.embedUrl, {
+        const { default: HyperbeamBrowser } = await import("@hyperbeam/web");
+        const client = await HyperbeamBrowser(container, room.embedUrl, {
           ...(room.adminToken ? { adminToken: room.adminToken } : {}),
           delegateKeyboard: false,
           videoTrackCb: (track) => {
@@ -421,7 +433,12 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   async function togglePictureInPicture() {
     const video = pictureInPictureVideoRef.current;
     const webkitVideo = video as WebKitPictureInPictureVideo | null;
-    if (!video || !supportsPictureInPicture || !hasPictureInPictureVideo) {
+    if (
+      !video ||
+      !supportsPictureInPicture ||
+      !hasPictureInPictureVideo ||
+      connectionState !== "playing"
+    ) {
       setPictureInPictureError("Picture-in-picture is not available in this browser.");
       return;
     }
@@ -783,7 +800,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           <button
             type="button"
             onClick={() => void togglePictureInPicture()}
-            disabled={!supportsPictureInPicture || !hasPictureInPictureVideo}
+            disabled={!supportsPictureInPicture || !hasPictureInPictureVideo || connectionState !== "playing"}
             aria-label={isPictureInPicture ? "Exit picture-in-picture" : "Picture-in-picture"}
             aria-pressed={isPictureInPicture}
             title={
@@ -791,6 +808,8 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 ? "Picture-in-picture is not supported in this browser"
                 : !hasPictureInPictureVideo
                   ? "Waiting for the shared browser video"
+                  : connectionState !== "playing"
+                    ? "Waiting for the shared browser to start playing"
                   : isPictureInPicture
                     ? "Exit picture-in-picture"
                     : "Open picture-in-picture"
