@@ -4,6 +4,9 @@ import Hyperbeam from "@hyperbeam/web";
 import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, PictureInPicture2, RefreshCw, Volume2, VolumeX } from "lucide-react";
 import {
   FormEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  WheelEvent as ReactWheelEvent,
   forwardRef,
   useCallback,
   useEffect,
@@ -305,7 +308,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       try {
         const client = await Hyperbeam(container, room.embedUrl, {
           ...(room.adminToken ? { adminToken: room.adminToken } : {}),
-          delegateKeyboard: true,
+          delegateKeyboard: false,
           videoTrackCb: (track) => {
             if (!disposed) attachPictureInPictureTrack("video", track);
           },
@@ -630,6 +633,90 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     }
   }
 
+  function getRemotePointerPosition(clientX: number, clientY: number) {
+    const video = pictureInPictureVideoRef.current;
+    const client = clientRef.current;
+    if (!video || !client || !video.videoWidth || !video.videoHeight || !client.width || !client.height) {
+      return null;
+    }
+
+    const bounds = video.getBoundingClientRect();
+    const scale = Math.min(bounds.width / video.videoWidth, bounds.height / video.videoHeight);
+    const renderedWidth = video.videoWidth * scale;
+    const renderedHeight = video.videoHeight * scale;
+    const left = bounds.left + (bounds.width - renderedWidth) / 2;
+    const top = bounds.top + (bounds.height - renderedHeight) / 2;
+    if (
+      clientX < left ||
+      clientX > left + renderedWidth ||
+      clientY < top ||
+      clientY > top + renderedHeight
+    ) {
+      return null;
+    }
+
+    return {
+      x: Math.min(client.width - 1, Math.floor(((clientX - left) / renderedWidth) * client.width)),
+      y: Math.min(client.height - 1, Math.floor(((clientY - top) / renderedHeight) * client.height)),
+    };
+  }
+
+  function forwardRemoteMouseEvent(
+    event: ReactPointerEvent<HTMLDivElement>,
+    type: "mousedown" | "mousemove" | "mouseup",
+  ) {
+    const client = clientRef.current;
+    const position = getRemotePointerPosition(event.clientX, event.clientY);
+    if (!client || !position) return;
+    client.sendEvent(type === "mousemove"
+      ? { type, ...position }
+      : { type, ...position, button: event.button });
+  }
+
+  function handleRemotePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.currentTarget.focus();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    forwardRemoteMouseEvent(event, "mousedown");
+  }
+
+  function handleRemotePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    forwardRemoteMouseEvent(event, "mousemove");
+  }
+
+  function handleRemotePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    forwardRemoteMouseEvent(event, "mouseup");
+  }
+
+  function handleRemoteKey(
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    type: "keydown" | "keyup",
+  ) {
+    const client = clientRef.current;
+    if (!client) return;
+    if (event.key === "Escape" && type === "keydown" && isFullscreen) {
+      event.preventDefault();
+      void toggleFullscreen();
+      return;
+    }
+    event.preventDefault();
+    client.sendEvent({
+      type,
+      key: event.key,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+    });
+  }
+
+  function handleRemoteWheel(event: ReactWheelEvent<HTMLDivElement>) {
+    event.preventDefault();
+    clientRef.current?.sendEvent({
+      type: "wheel",
+      deltaX: event.deltaX,
+      deltaY: event.deltaY,
+    });
+  }
+
   return (
     <section className="relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-emerald-100/10 bg-[#101512] shadow-[0_24px_70px_rgba(0,0,0,.24)]">
       <div className="virtual-browser-toolbar flex min-h-14 items-center justify-between gap-3 border-b border-white/[.07] px-3 sm:px-4">
@@ -794,6 +881,22 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 hasPictureInPictureVideo ? "opacity-100" : "opacity-0"
               }`}
             />
+            {hasPictureInPictureVideo && (
+              <div
+                role="application"
+                aria-label="Shared browser controls"
+                tabIndex={0}
+                onPointerDown={handleRemotePointerDown}
+                onPointerMove={handleRemotePointerMove}
+                onPointerUp={handleRemotePointerUp}
+                onPointerCancel={handleRemotePointerUp}
+                onWheel={handleRemoteWheel}
+                onKeyDown={(event) => handleRemoteKey(event, "keydown")}
+                onKeyUp={(event) => handleRemoteKey(event, "keyup")}
+                onContextMenu={(event) => event.preventDefault()}
+                className="absolute inset-0 z-[2] touch-none bg-transparent outline-none"
+              />
+            )}
             {isFullscreen && (
               <button
                 type="button"
