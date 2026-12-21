@@ -26,6 +26,8 @@ export const messages = sqliteTable("messages", {
   username: text("username").notNull(),
   avatarUrl: text("avatar_url"),
   content: text("content").notNull(),
+  imageData: text("image_data"),
+  imageMimeType: text("image_mime_type"),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),

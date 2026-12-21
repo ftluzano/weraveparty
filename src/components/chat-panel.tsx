@@ -2,18 +2,23 @@
 
 import Pusher from "pusher-js";
 import {
+  ImagePlus,
   LoaderCircle,
   Send,
   SmilePlus,
   Snowflake,
+  X,
 } from "lucide-react";
+import Image from "next/image";
 import {
+  ChangeEvent,
   FormEvent,
   PointerEvent as ReactPointerEvent,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { UserBadge } from "@/components/user-badge";
 import { isUserBadgeType, type UserBadgeType } from "@/lib/badge-types";
 import { isRecord } from "@/lib/validation";
@@ -33,6 +38,7 @@ type ChatMessage = {
   avatarUrl: string | null;
   badgeType: UserBadgeType | null;
   content: string;
+  imageUrl: string | null;
   createdAt: string;
   isMine: boolean;
   reactions: ReactionCount[];
@@ -69,6 +75,7 @@ function readChatMessage(value: unknown): ChatMessage | null {
     (value.avatarUrl !== undefined && value.avatarUrl !== null && typeof value.avatarUrl !== "string") ||
     (value.badgeType !== undefined && value.badgeType !== null && !isUserBadgeType(value.badgeType)) ||
     typeof value.content !== "string" ||
+    (value.imageUrl !== undefined && value.imageUrl !== null && typeof value.imageUrl !== "string") ||
     typeof value.createdAt !== "string"
   ) {
     return null;
@@ -81,6 +88,7 @@ function readChatMessage(value: unknown): ChatMessage | null {
     avatarUrl: typeof value.avatarUrl === "string" ? value.avatarUrl : null,
     badgeType: isUserBadgeType(value.badgeType) ? value.badgeType : null,
     content: value.content,
+    imageUrl: typeof value.imageUrl === "string" ? value.imageUrl : null,
     createdAt: value.createdAt,
     isMine: typeof value.isMine === "boolean" ? value.isMine : false,
     reactions: readReactionCounts(value.reactions),
@@ -125,12 +133,16 @@ export function ChatPanel({
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [viewingImageUrl, setViewingImageUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [reactingMessageId, setReactingMessageId] = useState("");
   const [activeReactionMessageId, setActiveReactionMessageId] = useState("");
   const [error, setError] = useState("");
   const messageListRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const holdTimerRef = useRef<number | null>(null);
   const messageCountRef = useRef(0);
@@ -278,6 +290,22 @@ export function ChatPanel({
     [],
   );
 
+  useEffect(
+    () => () => {
+      if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    },
+    [imagePreviewUrl],
+  );
+
+  useEffect(() => {
+    if (!viewingImageUrl) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setViewingImageUrl(null);
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [viewingImageUrl]);
+
   function openReactionPicker(messageId: string) {
     setActiveReactionMessageId((activeId) => activeId === messageId ? "" : messageId);
   }
@@ -308,15 +336,21 @@ export function ChatPanel({
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content || isSending) return;
+    if ((!content && !selectedImage) || isSending) return;
 
     setIsSending(true);
     setError("");
     try {
+      const formData = new FormData();
+      formData.set("roomId", roomId);
+      formData.set("username", username);
+      formData.set("guestId", guestId);
+      formData.set("content", content);
+      if (selectedImage) formData.set("image", selectedImage);
+
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roomId, username, content, guestId }),
+        body: formData,
       });
       const payload = await readJsonResponse(response);
       if (!response.ok || !isRecord(payload) || !("message" in payload)) {
@@ -329,11 +363,36 @@ export function ChatPanel({
       const sentMessage = readChatMessage(payload.message);
       if (sentMessage) setMessages((current) => mergeMessage(current, sentMessage));
       setDraft("");
+      setSelectedImage(null);
+      setImagePreviewUrl(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not send your message.");
     } finally {
       setIsSending(false);
     }
+  }
+
+  function chooseImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setError("Images must be 2 MB or smaller.");
+      return;
+    }
+    if (file.type && !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setError("Choose a JPEG, PNG, WebP, or GIF image.");
+      return;
+    }
+
+    setError("");
+    setSelectedImage(file);
+    setImagePreviewUrl(URL.createObjectURL(file));
+  }
+
+  function removeSelectedImage() {
+    setSelectedImage(null);
+    setImagePreviewUrl(null);
   }
 
   async function toggleReaction(messageId: string, emoji: ReactionEmoji) {
@@ -466,7 +525,24 @@ export function ChatPanel({
                     : "rounded-bl-md border border-white/[.06] bg-[#2b2d31] text-zinc-100 shadow-black/20"
                 }`}
               >
-                <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                {message.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setViewingImageUrl(message.imageUrl)}
+                    aria-label={`View ${message.username}'s image at full size`}
+                    className="mb-1 block max-w-full overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  >
+                    <Image
+                      src={message.imageUrl}
+                      alt={`Image shared by ${message.username}`}
+                      width={640}
+                      height={480}
+                      unoptimized
+                      className="h-auto max-h-64 w-auto max-w-full rounded-xl object-contain"
+                    />
+                  </button>
+                )}
+                {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
                 <time className={`mt-1 block whitespace-nowrap text-right text-[9px] ${message.isMine ? "text-blue-100/75" : "text-zinc-400"}`}>
                   {formatTime(message.createdAt)}
                 </time>
@@ -512,19 +588,57 @@ export function ChatPanel({
 
       <div className="relative z-10 border-t border-white/[.08] p-3">
         {error && <p role="alert" className="mb-2 text-xs text-rose-300">{error}</p>}
+        {selectedImage && imagePreviewUrl && (
+          <div className="mb-2 flex items-center gap-2 rounded-xl border border-white/10 bg-[#17191d]/90 p-2">
+            <Image
+              src={imagePreviewUrl}
+              alt="Selected image preview"
+              width={48}
+              height={48}
+              unoptimized
+              className="h-12 w-12 rounded-lg object-cover"
+            />
+            <span className="min-w-0 flex-1 truncate text-xs text-zinc-300">{selectedImage.name}</span>
+            <button
+              type="button"
+              onClick={removeSelectedImage}
+              aria-label="Remove attached image"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
         <form onSubmit={sendMessage} className="flex items-center gap-2 rounded-2xl border border-white/[.12] bg-[#17191d]/95 p-1.5 shadow-inner shadow-black/30 transition focus-within:border-sky-300/40 focus-within:ring-2 focus-within:ring-sky-300/[.08]">
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            onChange={chooseImage}
+            className="sr-only"
+            aria-label="Choose an image to send"
+          />
+          <button
+            type="button"
+            onClick={() => imageInputRef.current?.click()}
+            disabled={isSending}
+            aria-label="Attach image"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+          >
+            <ImagePlus size={17} />
+          </button>
           <label htmlFor="chat-message" className="sr-only">Message the room</label>
           <input
             id="chat-message"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             maxLength={500}
-            placeholder="iMessage"
+            placeholder="Wmessage"
             className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500"
           />
           <button
             type="submit"
-            disabled={!draft.trim() || isSending}
+            disabled={(!draft.trim() && !selectedImage) || isSending}
             aria-label="Send message"
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#1688ff] text-white shadow-sm shadow-blue-950/40 transition hover:scale-105 hover:bg-[#3298ff] disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -533,6 +647,38 @@ export function ChatPanel({
         </form>
         <p className="mt-2 text-center text-[10px] text-zinc-600">Double-click or press and hold a message to react</p>
       </div>
+      {viewingImageUrl && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-size chat image"
+          className="fixed inset-0 z-[10000] grid place-items-center bg-black/90 p-4 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setViewingImageUrl(null)}
+            aria-label="Close image viewer"
+            className="absolute inset-0 cursor-default"
+          />
+          <button
+            type="button"
+            onClick={() => setViewingImageUrl(null)}
+            aria-label="Close image viewer"
+            className="absolute right-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-black/60 text-white hover:bg-white/15"
+          >
+            <X size={20} />
+          </button>
+          <Image
+            src={viewingImageUrl}
+            alt="Full-size chat image"
+            width={1920}
+            height={1200}
+            unoptimized
+            className="relative z-10 h-auto max-h-[90dvh] w-auto max-w-[94vw] rounded-lg object-contain shadow-2xl"
+          />
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }

@@ -12,6 +12,42 @@ import { getDisplayName, isRecord, isValidRoomId } from "@/lib/validation";
 const isValidGuestId = (value: string | null): value is string =>
   value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 
+const MAX_CHAT_IMAGE_BYTES = 2 * 1024 * 1024;
+const allowedImageMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+function getImageMimeType(bytes: Uint8Array): string | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 6 &&
+    String.fromCharCode(...bytes.slice(0, 6)).match(/^GIF8[79]a$/)
+  ) {
+    return "image/gif";
+  }
+  if (
+    bytes.length >= 12 &&
+    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
   const searchParams = new URL(request.url).searchParams;
   const roomId = searchParams.get("roomId");
@@ -51,6 +87,7 @@ export async function GET(request: Request) {
       username: messages.username,
       avatarUrl: messages.avatarUrl,
       content: messages.content,
+      imageMimeType: messages.imageMimeType,
       createdAt: messages.createdAt,
     })
     .from(messages)
@@ -88,6 +125,7 @@ export async function GET(request: Request) {
       avatarUrl: message.avatarUrl,
       badgeType: badgeTypes.get(message.userId) ?? null,
       content: message.content,
+      imageUrl: message.imageMimeType ? `/api/chat/${encodeURIComponent(message.id)}/image` : null,
       createdAt: message.createdAt.toISOString(),
       isMine: currentUserId !== null && message.userId === currentUserId,
       reactions: [...(countsByMessage.get(message.id) ?? new Map()).entries()].map(
@@ -100,10 +138,27 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   let body: unknown;
+  let imageFile: File | null = null;
   try {
-    body = await request.json();
+    if (request.headers.get("content-type")?.includes("multipart/form-data")) {
+      const formData = await request.formData();
+      const uploadedImage = formData.get("image");
+      if (typeof File !== "undefined" && uploadedImage instanceof File && uploadedImage.size > 0) {
+        imageFile = uploadedImage;
+      } else if (uploadedImage !== null && typeof uploadedImage !== "string") {
+        return NextResponse.json({ error: "The attached image is invalid." }, { status: 400 });
+      }
+      body = {
+        roomId: formData.get("roomId"),
+        username: formData.get("username"),
+        guestId: formData.get("guestId"),
+        content: formData.get("content"),
+      };
+    } else {
+      body = await request.json();
+    }
   } catch {
-    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+    return NextResponse.json({ error: "Request body must contain valid message data." }, { status: 400 });
   }
 
   if (
@@ -116,8 +171,33 @@ export async function POST(request: Request) {
   }
 
   const content = body.content.trim();
-  if (!content || content.length > 500) {
-    return NextResponse.json({ error: "Messages must be between 1 and 500 characters." }, { status: 400 });
+  if (content.length > 500 || (!content && !imageFile)) {
+    return NextResponse.json(
+      { error: "Messages need text or an image, and text must be 500 characters or fewer." },
+      { status: 400 },
+    );
+  }
+
+  let imageData: string | null = null;
+  let imageMimeType: string | null = null;
+  if (imageFile) {
+    if (imageFile.size > MAX_CHAT_IMAGE_BYTES) {
+      return NextResponse.json({ error: "Images must be 2 MB or smaller." }, { status: 413 });
+    }
+    const bytes = new Uint8Array(await imageFile.arrayBuffer());
+    const detectedMimeType = getImageMimeType(bytes);
+    if (
+      !detectedMimeType ||
+      !allowedImageMimeTypes.has(detectedMimeType) ||
+      (imageFile.type && imageFile.type !== detectedMimeType)
+    ) {
+      return NextResponse.json(
+        { error: "Choose a valid JPEG, PNG, WebP, or GIF image." },
+        { status: 415 },
+      );
+    }
+    imageData = Buffer.from(bytes).toString("base64");
+    imageMimeType = detectedMimeType;
   }
 
   const { userId } = await auth();
@@ -181,6 +261,8 @@ export async function POST(request: Request) {
     username: displayName,
     avatarUrl,
     content,
+    imageData,
+    imageMimeType,
     createdAt,
   };
 
@@ -201,6 +283,7 @@ export async function POST(request: Request) {
       avatarUrl: message.avatarUrl,
       badgeType,
       content: message.content,
+      imageUrl: imageMimeType ? `/api/chat/${encodeURIComponent(message.id)}/image` : null,
       createdAt: createdAt.toISOString(),
       reactions: [],
       myReaction: null,
@@ -224,6 +307,7 @@ export async function POST(request: Request) {
         avatarUrl: message.avatarUrl,
         badgeType,
         content: message.content,
+        imageUrl: imageMimeType ? `/api/chat/${encodeURIComponent(message.id)}/image` : null,
         createdAt: message.createdAt.toISOString(),
         isMine: true,
         reactions: [],

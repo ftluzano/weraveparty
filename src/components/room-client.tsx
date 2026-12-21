@@ -555,7 +555,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           <div className="relative z-10 flex min-h-14 items-center justify-between border-b border-white/[.08] px-4">
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
               <MessageCircle size={15} className="text-accent" />
-              Live Chat
+              Chat Room
             </div>
             <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[.12em] text-emerald-100/70">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />

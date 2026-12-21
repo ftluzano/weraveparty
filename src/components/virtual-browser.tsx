@@ -264,9 +264,6 @@ export function VirtualBrowser({
     <section className="relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-emerald-100/10 bg-[#101512] shadow-[0_24px_70px_rgba(0,0,0,.24)]">
       <div className="flex min-h-14 items-center justify-between gap-3 border-b border-white/[.07] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.06] text-accent">
-            <MousePointer2 size={16} />
-          </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-zinc-100">WeRaveParty</p>
             <p className="text-[11px] text-zinc-500">{isReady ? "Shared browser" : "Connecting browser…"}</p>
