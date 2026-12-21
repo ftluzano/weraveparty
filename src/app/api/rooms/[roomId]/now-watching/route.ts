@@ -8,6 +8,20 @@ import { isRecord, isValidRoomId } from "@/lib/validation";
 
 const MAX_NOW_WATCHING_LENGTH = 160;
 
+function isMissingNowWatchingColumn(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 5 && isRecord(current); depth += 1) {
+    if (
+      typeof current.message === "string" &&
+      /no such column:.*now_watching/i.test(current.message)
+    ) {
+      return true;
+    }
+    current = current.cause;
+  }
+  return false;
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ roomId: string }> },
@@ -82,7 +96,15 @@ export async function PATCH(
   } catch (error) {
     console.error("Could not update the room's now-watching title.", {
       errorType: error instanceof Error ? error.name : "UnknownError",
+      schemaError: isMissingNowWatchingColumn(error),
     });
-    return NextResponse.json({ error: "Could not update what is playing in this room." }, { status: 503 });
+    return NextResponse.json(
+      {
+        error: isMissingNowWatchingColumn(error)
+          ? "Room titles are temporarily unavailable. Apply the latest schema with npm run db:push."
+          : "Could not update what is playing in this room.",
+      },
+      { status: 503 },
+    );
   }
 }

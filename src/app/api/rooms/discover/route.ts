@@ -22,6 +22,20 @@ function isSchemaError(error: unknown): boolean {
   return false;
 }
 
+function isMissingNowWatchingColumn(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 5 && isRecord(current); depth += 1) {
+    if (
+      typeof current.message === "string" &&
+      /no such column:.*now_watching/i.test(current.message)
+    ) {
+      return true;
+    }
+    current = current.cause;
+  }
+  return false;
+}
+
 export async function GET(request: Request) {
   const { userId } = await auth();
   if (!userId) {
@@ -32,19 +46,44 @@ export async function GET(request: Request) {
     await cleanupUnoccupiedRooms();
 
     const db = getDb();
-    const activeRooms = await db
-      .select({
-        id: rooms.id,
-        name: rooms.name,
-        isPublic: rooms.isPublic,
-        hostId: rooms.hostId,
-        createdAt: rooms.createdAt,
-        nowWatching: rooms.nowWatching,
-      })
-      .from(rooms)
-      .where(eq(rooms.isActive, true))
-      .orderBy(desc(rooms.createdAt))
-      .limit(100);
+    let activeRooms: Array<{
+      id: string;
+      name: string;
+      isPublic: boolean;
+      hostId: string;
+      createdAt: Date;
+      nowWatching: string | null;
+    }>;
+    try {
+      activeRooms = await db
+        .select({
+          id: rooms.id,
+          name: rooms.name,
+          isPublic: rooms.isPublic,
+          hostId: rooms.hostId,
+          createdAt: rooms.createdAt,
+          nowWatching: rooms.nowWatching,
+        })
+        .from(rooms)
+        .where(eq(rooms.isActive, true))
+        .orderBy(desc(rooms.createdAt))
+        .limit(100);
+    } catch (error) {
+      if (!isMissingNowWatchingColumn(error)) throw error;
+      const legacyRooms = await db
+        .select({
+          id: rooms.id,
+          name: rooms.name,
+          isPublic: rooms.isPublic,
+          hostId: rooms.hostId,
+          createdAt: rooms.createdAt,
+        })
+        .from(rooms)
+        .where(eq(rooms.isActive, true))
+        .orderBy(desc(rooms.createdAt))
+        .limit(100);
+      activeRooms = legacyRooms.map((room) => ({ ...room, nowWatching: null }));
+    }
     const pendingReservations = await db
       .select({ slot: roomCapacitySlots.slot })
       .from(roomCapacitySlots)

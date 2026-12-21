@@ -1,7 +1,7 @@
 "use client";
 
 import Hyperbeam from "@hyperbeam/web";
-import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
+import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, PictureInPicture2, RefreshCw, Volume2, VolumeX } from "lucide-react";
 import {
   FormEvent,
   forwardRef,
@@ -47,24 +47,37 @@ async function readJsonResponse(response: Response): Promise<unknown> {
 }
 
 async function setBrowserControl(
+  client: Awaited<ReturnType<typeof Hyperbeam>>,
   roomId: string,
   browserUserId: string,
   enabled: boolean,
   memberId?: string,
 ): Promise<void> {
-  const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId: browserUserId, enabled, ...(memberId ? { memberId } : {}) }),
-  });
-  const payload = await readJsonResponse(response);
-  const message =
-    payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-      ? payload.error
-      : "Could not update browser control.";
+  if (enabled) {
+    if (!await client.addRoles([browserUserId], ["control"], false)) {
+      throw new Error("Hyperbeam did not grant browser control.");
+    }
+  } else {
+    if (!await client.removeRoles([browserUserId], ["control"], false)) {
+      throw new Error("Hyperbeam did not revoke browser control.");
+    }
+  }
 
-  if (!response.ok) {
-    throw new Error(message);
+  if (memberId) {
+    const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled, memberId }),
+    });
+    const payload = await readJsonResponse(response);
+    const message =
+      payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+        ? payload.error
+        : "Could not notify room participants about the control change.";
+
+    if (!response.ok) {
+      throw new Error(message);
+    }
   }
 }
 
@@ -82,12 +95,13 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const pictureInPictureVideoRef = useRef<HTMLVideoElement>(null);
   const pictureInPictureStreamRef = useRef<MediaStream | null>(null);
   const pictureInPictureTracksRef = useRef<Partial<Record<PictureInPictureTrackType, MediaStreamTrack>>>({});
-  const pictureInPictureVolumeRef = useRef<number | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
   const [browserError, setBrowserError] = useState("");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [hasPictureInPictureVideo, setHasPictureInPictureVideo] = useState(false);
+  const [hasPictureInPictureAudio, setHasPictureInPictureAudio] = useState(false);
+  const [isSharedAudioMuted, setIsSharedAudioMuted] = useState(true);
   const [isPictureInPicture, setIsPictureInPicture] = useState(false);
   const [supportsPictureInPicture, setSupportsPictureInPicture] = useState(false);
   const [pictureInPictureError, setPictureInPictureError] = useState("");
@@ -106,6 +120,35 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const browserStageRef = useRef<HTMLDivElement>(null);
   const isFullscreen = isNativeFullscreen || isFallbackFullscreen;
 
+  const playPictureInPictureStream = useCallback((withAudio: boolean) => {
+    const video = pictureInPictureVideoRef.current;
+    if (!video) return;
+
+    video.muted = !withAudio;
+    if (withAudio && clientRef.current) clientRef.current.volume = 0;
+    void video.play().then(() => {
+      setPictureInPictureError("");
+      if (withAudio) setIsSharedAudioMuted(false);
+      else if (!pictureInPictureTracksRef.current.audio) setIsSharedAudioMuted(true);
+    }).catch((reason: unknown) => {
+      if (withAudio && reason instanceof Error && reason.name === "NotAllowedError") {
+        video.muted = true;
+        setIsSharedAudioMuted(true);
+        void video.play().catch((mutedReason: unknown) => {
+          console.error("Could not start the picture-in-picture video.", {
+            errorType: mutedReason instanceof Error ? mutedReason.name : "UnknownError",
+          });
+          setPictureInPictureError("The PiP video could not start. Try again once the shared browser is playing.");
+        });
+        return;
+      }
+      console.error("Could not start the picture-in-picture video.", {
+        errorType: reason instanceof Error ? reason.name : "UnknownError",
+      });
+      setPictureInPictureError("The PiP video could not start. Try again once the shared browser is playing.");
+    });
+  }, []);
+
   const attachPictureInPictureTrack = useCallback((type: PictureInPictureTrackType, track: MediaStreamTrack) => {
     const stream = pictureInPictureStreamRef.current ?? new MediaStream();
     pictureInPictureStreamRef.current = stream;
@@ -118,14 +161,12 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     if (video && video.srcObject !== stream) video.srcObject = stream;
     if (type === "video") {
       setHasPictureInPictureVideo(true);
-      if (video) {
-        void video.play().then(() => setPictureInPictureError("")).catch((reason: unknown) => {
-          console.error("Could not start the picture-in-picture video.", {
-            errorType: reason instanceof Error ? reason.name : "UnknownError",
-          });
-          setPictureInPictureError("The PiP video could not start. Try again once the shared browser is playing.");
-        });
-      }
+    } else {
+      setHasPictureInPictureAudio(true);
+      if (clientRef.current) clientRef.current.volume = 0;
+    }
+    if (video && pictureInPictureTracksRef.current.video) {
+      playPictureInPictureStream(Boolean(pictureInPictureTracksRef.current.audio));
     }
 
     track.addEventListener("ended", () => {
@@ -133,8 +174,12 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       stream.removeTrack(track);
       delete pictureInPictureTracksRef.current[type];
       if (type === "video") setHasPictureInPictureVideo(false);
+      if (type === "audio") {
+        setHasPictureInPictureAudio(false);
+        setIsSharedAudioMuted(true);
+      }
     }, { once: true });
-  }, []);
+  }, [playPictureInPictureStream]);
 
   useEffect(() => {
     setSupportsPictureInPicture(document.pictureInPictureEnabled);
@@ -146,12 +191,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
     function handlePictureInPictureExit() {
       setIsPictureInPicture(false);
-      const currentVideo = pictureInPictureVideoRef.current;
-      if (currentVideo) currentVideo.muted = true;
-      if (pictureInPictureVolumeRef.current !== null) {
-        if (clientRef.current) clientRef.current.volume = pictureInPictureVolumeRef.current;
-        pictureInPictureVolumeRef.current = null;
-      }
     }
 
     video.addEventListener("leavepictureinpicture", handlePictureInPictureExit);
@@ -306,6 +345,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           return;
         }
         clientRef.current = client;
+        if (pictureInPictureTracksRef.current.audio) client.volume = 0;
         onBrowserUserId(client.userId);
 
         if (room.adminToken) {
@@ -338,7 +378,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
           setIsGrantingHostControl(true);
           try {
-            await setBrowserControl(room.id, client.userId, true);
+            await setBrowserControl(client, room.id, client.userId, true);
             if (!disposed) {
               setIsHostControlReady(true);
               setHostControlError("");
@@ -399,6 +439,32 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     room.id,
   ]);
 
+  async function toggleSharedAudio() {
+    const video = pictureInPictureVideoRef.current;
+    if (!video || !hasPictureInPictureAudio) return;
+
+    if (!isSharedAudioMuted) {
+      video.muted = true;
+      setIsSharedAudioMuted(true);
+      return;
+    }
+
+    video.muted = false;
+    if (clientRef.current) clientRef.current.volume = 0;
+    try {
+      await video.play();
+      setIsSharedAudioMuted(false);
+      setPictureInPictureError("");
+    } catch (reason) {
+      video.muted = true;
+      setIsSharedAudioMuted(true);
+      console.error("Could not enable shared browser audio.", {
+        errorType: reason instanceof Error ? reason.name : "UnknownError",
+      });
+      setPictureInPictureError("Your browser blocked shared audio. Click Enable sound to try again.");
+    }
+  }
+
   async function togglePictureInPicture() {
     const video = pictureInPictureVideoRef.current;
     if (!video || !supportsPictureInPicture || !hasPictureInPictureVideo) {
@@ -421,11 +487,10 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       return;
     }
 
-    const client = clientRef.current;
-    if (client && pictureInPictureTracksRef.current.audio) {
-      pictureInPictureVolumeRef.current = client.volume;
-      client.volume = 0;
+    if (pictureInPictureTracksRef.current.audio) {
       video.muted = false;
+      if (clientRef.current) clientRef.current.volume = 0;
+      setIsSharedAudioMuted(false);
     }
 
     try {
@@ -433,11 +498,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       setPictureInPictureError("");
       setIsPictureInPicture(true);
     } catch (reason) {
-      if (pictureInPictureVolumeRef.current !== null && client) {
-        client.volume = pictureInPictureVolumeRef.current;
-        pictureInPictureVolumeRef.current = null;
-      }
-      video.muted = true;
       console.error("Could not enter picture-in-picture.", {
         errorType: reason instanceof Error ? reason.name : "UnknownError",
       });
@@ -464,7 +524,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     setIsGrantingHostControl(true);
     setHostControlError("");
     try {
-      await setBrowserControl(room.id, client.userId, true);
+      await setBrowserControl(client, room.id, client.userId, true);
       setIsHostControlReady(true);
     } catch (reason) {
       console.error("Could not grant the host browser control.", {
@@ -486,7 +546,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     setIsGrantingHostControl(true);
     setHostControlError("");
     try {
-      await setBrowserControl(room.id, client.userId, enabled, "self");
+      await setBrowserControl(client, room.id, client.userId, enabled, "self");
       setIsHostControlReady(enabled);
     } catch (reason) {
       console.error("Could not update host browser control.", {
@@ -667,6 +727,19 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
             <PictureInPicture2 size={14} />
             <span className="hidden sm:inline">PiP</span>
           </button>
+          {hasPictureInPictureAudio && (
+            <button
+              type="button"
+              onClick={() => void toggleSharedAudio()}
+              aria-label={isSharedAudioMuted ? "Enable shared browser audio" : "Mute shared browser audio"}
+              aria-pressed={!isSharedAudioMuted}
+              title={isSharedAudioMuted ? "Enable shared browser audio" : "Mute shared browser audio"}
+              className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
+            >
+              {isSharedAudioMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              <span className="hidden sm:inline">{isSharedAudioMuted ? "Enable sound" : "Mute audio"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void toggleFullscreen()}
@@ -724,7 +797,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
             <video
               ref={pictureInPictureVideoRef}
               autoPlay
-              muted
+              muted={isSharedAudioMuted}
               playsInline
               aria-hidden="true"
               className={`pointer-events-none absolute inset-0 z-[1] h-full w-full bg-black object-contain ${
