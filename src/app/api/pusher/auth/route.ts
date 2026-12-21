@@ -24,6 +24,7 @@ export async function POST(request: Request) {
   const roomId = formData.get("roomId");
   const browserUserId = formData.get("browserUserId");
   const guestId = formData.get("guestId");
+  const isObserver = formData.get("observer") === "true";
   const requestedName = getSafeProfileName(formData.get("name")) ?? "Guest";
 
   if (
@@ -42,14 +43,26 @@ export async function POST(request: Request) {
   }
   if (
     presenceChannel &&
+    !isObserver &&
     (typeof browserUserId !== "string" || !isHyperbeamUserId(browserUserId))
   ) {
     return NextResponse.json({ error: "A valid browser identity is required." }, { status: 400 });
   }
+  if (isObserver && !presenceChannel) {
+    return NextResponse.json({ error: "Observers can only join room presence channels." }, { status: 400 });
+  }
 
   const { userId } = await auth();
   let memberId: string;
-  if (userId) {
+  if (
+    isObserver &&
+    typeof guestId === "string" &&
+    /^[A-Za-z0-9_-]{16,64}$/.test(guestId)
+  ) {
+    memberId = `observer-${roomId}-${guestId}`;
+  } else if (isObserver) {
+    return NextResponse.json({ error: "A valid lobby observer identity is required." }, { status: 400 });
+  } else if (userId) {
     memberId = userId;
   } else if (
     typeof guestId === "string" &&
@@ -85,7 +98,7 @@ export async function POST(request: Request) {
   try {
     let name = requestedName;
     let avatarUrl: string | null = null;
-    if (presenceChannel) {
+    if (presenceChannel && !isObserver) {
       const [nickname] = await db
         .select({ name: roomNicknames.name })
         .from(roomNicknames)
@@ -114,6 +127,7 @@ export async function POST(request: Request) {
           userId === room.hostId,
           typeof browserUserId === "string" ? browserUserId : null,
           badgeType,
+          isObserver,
         )
       : pusher.authorizeChannel(socketId, channelName);
     return NextResponse.json(authorization);
@@ -135,19 +149,22 @@ function getPresenceAuthorization(
   isHost: boolean,
   browserUserId: string | null,
   badgeType: Awaited<ReturnType<typeof getPublicBadgeType>>,
+  isObserver: boolean,
 ) {
-  if (!browserUserId) {
+  if (!browserUserId && !isObserver) {
     throw new Error("A browser identity is required for room presence.");
   }
   return pusher.authorizeChannel(socketId, channelName, {
     user_id: memberId,
-    user_info: {
-      name,
-      avatarUrl,
-      isHost,
-      browserUserId,
-      canControl: isHost,
-      badgeType,
-    },
+    user_info: isObserver
+      ? { observer: true }
+      : {
+          name,
+          avatarUrl,
+          isHost,
+          browserUserId,
+          canControl: isHost,
+          badgeType,
+        },
   });
 }

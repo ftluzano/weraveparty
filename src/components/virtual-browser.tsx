@@ -21,11 +21,16 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
-async function setBrowserControl(roomId: string, browserUserId: string, enabled: boolean): Promise<void> {
+async function setBrowserControl(
+  roomId: string,
+  browserUserId: string,
+  enabled: boolean,
+  memberId?: string,
+): Promise<void> {
   const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId: browserUserId, enabled }),
+    body: JSON.stringify({ userId: browserUserId, enabled, ...(memberId ? { memberId } : {}) }),
   });
   const payload = await readJsonResponse(response);
   const message =
@@ -159,6 +164,28 @@ export function VirtualBrowser({
     }
   }
 
+  async function toggleHostControl() {
+    const client = clientRef.current;
+    if (!client || !room.adminToken || isGrantingHostControl) return;
+
+    const enabled = !isHostControlReady;
+    setIsGrantingHostControl(true);
+    setHostControlError("");
+    try {
+      await setBrowserControl(room.id, client.userId, enabled, "self");
+      setIsHostControlReady(enabled);
+    } catch (reason) {
+      console.error("Could not update host browser control.", {
+        errorType: reason instanceof Error ? reason.name : "UnknownError",
+      });
+      setHostControlError(
+        reason instanceof Error ? reason.message : "Could not update host browser control.",
+      );
+    } finally {
+      setIsGrantingHostControl(false);
+    }
+  }
+
   async function copyInvite() {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -247,14 +274,30 @@ export function VirtualBrowser({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {room.adminToken && (
-            <span className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium ${
-              isHostControlReady
-                ? "border-emerald-200/10 bg-emerald-900/20 text-emerald-100"
-                : "border-amber-200/10 bg-amber-900/20 text-amber-100"
-            }`}>
+            <button
+              type="button"
+              onClick={() => void toggleHostControl()}
+              disabled={!isReady || isGrantingHostControl}
+              aria-pressed={isHostControlReady}
+              aria-label={isHostControlReady ? "Turn off host browser control" : "Turn on host browser control"}
+              title={isHostControlReady ? "Turn off your browser control" : "Turn on your browser control"}
+              className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition disabled:cursor-wait disabled:opacity-60 ${
+                isHostControlReady
+                  ? "border-emerald-200/20 bg-emerald-900/30 text-emerald-100 hover:border-rose-200/30 hover:bg-rose-950/30 hover:text-rose-100"
+                  : "border-white/10 bg-white/[.04] text-zinc-300 hover:border-emerald-200/20 hover:bg-emerald-900/20 hover:text-emerald-100"
+              }`}
+            >
               {isGrantingHostControl ? <LoaderCircle size={14} className="animate-spin" /> : <MousePointer2 size={14} />}
-              <span className="hidden sm:inline">{isHostControlReady ? "Host control active" : "Enabling control…"}</span>
-            </span>
+              <span className="hidden sm:inline">
+                {isGrantingHostControl
+                  ? "Updating…"
+                  : isHostControlReady
+                    ? "Host control on"
+                    : isReady
+                      ? "Host control off"
+                      : "Enabling control…"}
+              </span>
+            </button>
           )}
           <button
             type="button"

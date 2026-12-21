@@ -2,6 +2,7 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { ArrowRight, Clock3, Globe2, LoaderCircle, LockKeyhole, RefreshCw, X } from "lucide-react";
+import Pusher, { type PresenceChannel } from "pusher-js";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
@@ -9,6 +10,14 @@ type ListedRoom = {
   id: string;
   name: string;
   createdAt: string;
+  canViewParticipants: boolean;
+};
+
+type RoomParticipant = {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  isHost: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -36,8 +45,116 @@ function readRooms(value: unknown): ListedRoom[] {
     ) {
       return [];
     }
-    return [{ id: room.id, name: room.name, createdAt: room.createdAt }];
+    return [{
+      id: room.id,
+      name: room.name,
+      createdAt: room.createdAt,
+      canViewParticipants: room.canViewParticipants === true,
+    }];
   });
+}
+
+function RoomParticipantBubbles({
+  roomId,
+  observerId,
+}: {
+  roomId: string;
+  observerId: string;
+}) {
+  const [participants, setParticipants] = useState<RoomParticipant[] | null>(null);
+
+  useEffect(() => {
+    const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
+    const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
+    if (!key || !cluster || !observerId) return;
+
+    const pusher = new Pusher(key, {
+      cluster,
+      channelAuthorization: {
+        endpoint: "/api/pusher/auth",
+        transport: "ajax",
+        paramsProvider: () => ({ roomId, guestId: observerId, observer: "true" }),
+      },
+    });
+    const channelName = `presence-room-${roomId}`;
+    const channel = pusher.subscribe(channelName) as PresenceChannel;
+
+    function syncParticipants() {
+      const current: RoomParticipant[] = [];
+      channel.members.each((candidate: unknown) => {
+        if (
+          typeof candidate !== "object" ||
+          candidate === null ||
+          !("id" in candidate) ||
+          typeof candidate.id !== "string" ||
+          !("info" in candidate) ||
+          typeof candidate.info !== "object" ||
+          candidate.info === null ||
+          !("observer" in candidate.info) &&
+            (!("name" in candidate.info) || typeof candidate.info.name !== "string")
+        ) {
+          return;
+        }
+
+        const info = candidate.info;
+        if ("observer" in info && info.observer === true) return;
+        current.push({
+          id: candidate.id,
+          name: "name" in info && typeof info.name === "string" ? info.name : "Guest",
+          avatarUrl: "avatarUrl" in info && typeof info.avatarUrl === "string" ? info.avatarUrl : null,
+          isHost: "isHost" in info && info.isHost === true,
+        });
+      });
+      setParticipants(current);
+    }
+
+    channel.bind("pusher:subscription_succeeded", syncParticipants);
+    channel.bind("pusher:member_added", syncParticipants);
+    channel.bind("pusher:member_removed", syncParticipants);
+    channel.bind("pusher:subscription_error", () => setParticipants([]));
+
+    return () => {
+      channel.unbind_all();
+      pusher.unsubscribe(channelName);
+      pusher.disconnect();
+    };
+  }, [observerId, roomId]);
+
+  const visibleParticipants = participants?.slice(0, 3) ?? [];
+  const remainingCount = Math.max(0, (participants?.length ?? 0) - visibleParticipants.length);
+
+  return (
+    <div className="mt-2 flex items-center gap-2" aria-label={`${participants?.length ?? 0} people in room`}>
+      <div className="flex items-center pl-0.5">
+        {visibleParticipants.map((participant, index) => (
+          <span
+            key={participant.id}
+            role="img"
+            aria-label={`${participant.name}${participant.isHost ? ", host" : ""}`}
+            title={`${participant.name}${participant.isHost ? " · Host" : ""}`}
+            className={`grid h-6 w-6 place-items-center overflow-hidden rounded-full border-2 border-[#111713] bg-[#2b342e] text-[9px] font-semibold text-zinc-100 ${
+              index > 0 ? "-ml-2" : ""
+            }`}
+            style={participant.avatarUrl ? {
+              backgroundImage: `url("${participant.avatarUrl}")`,
+              backgroundPosition: "center",
+              backgroundSize: "cover",
+            } : undefined}
+          >
+            {!participant.avatarUrl && participant.name.slice(0, 1).toUpperCase()}
+          </span>
+        ))}
+        {remainingCount > 0 && (
+          <span className="-ml-2 grid h-6 min-w-6 place-items-center rounded-full border-2 border-[#111713] bg-white/10 px-1 text-[9px] font-medium text-zinc-200">
+            +{remainingCount}
+          </span>
+        )}
+      </div>
+      <span className="text-[10px] text-zinc-400">
+        {participants === null ? "Connecting…" : `${participants.length} inside`}
+      </span>
+    </div>
+  );
 }
 
 export function RoomDirectory({ onCapacityChange }: { onCapacityChange?: (full: boolean) => void }) {
@@ -52,6 +169,11 @@ export function RoomDirectory({ onCapacityChange }: { onCapacityChange?: (full: 
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [isUnlocking, setIsUnlocking] = useState(false);
+  const [observerId, setObserverId] = useState("");
+
+  useEffect(() => {
+    setObserverId(crypto.randomUUID());
+  }, []);
 
   const loadRooms = useCallback(async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
@@ -157,6 +279,14 @@ export function RoomDirectory({ onCapacityChange }: { onCapacityChange?: (full: 
                 <Clock3 size={10} />
                 {new Date(room.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
               </p>
+              {room.canViewParticipants ? (
+                <RoomParticipantBubbles roomId={room.id} observerId={observerId} />
+              ) : (
+                <p className="mt-2 flex items-center gap-1 text-[10px] text-zinc-500">
+                  <LockKeyhole size={10} />
+                  Unlock to see who’s inside
+                </p>
+              )}
             </div>
             <button
               type="button"

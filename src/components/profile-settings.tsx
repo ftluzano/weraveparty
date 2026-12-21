@@ -3,6 +3,7 @@
 import { useUser } from "@clerk/nextjs";
 import { Camera, Check, LoaderCircle, UserRoundPen, X } from "lucide-react";
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { UserBadge } from "@/components/user-badge";
 import { isVerificationBadge, type VerificationBadge } from "@/lib/badge-types";
 import { isRecord } from "@/lib/validation";
@@ -354,6 +355,15 @@ export function ProfileSettings({ compact = false }: { compact?: boolean }) {
     (verificationRequest.status === "rejected" &&
       (!verificationRequest.reapplyAt || Date.parse(verificationRequest.reapplyAt) <= Date.now()));
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
+
   return (
     <>
       <button
@@ -372,9 +382,9 @@ export function ProfileSettings({ compact = false }: { compact?: boolean }) {
         {!compact && <span>Profile</span>}
       </button>
 
-      {isOpen && (
+      {isOpen && createPortal(
         <div
-          className="fixed inset-0 z-[70] grid place-items-center bg-black/75 p-4 backdrop-blur-sm"
+          className="profile-settings-overlay"
           onClick={() => setIsOpen(false)}
         >
           <section
@@ -382,7 +392,7 @@ export function ProfileSettings({ compact = false }: { compact?: boolean }) {
             aria-modal="true"
             aria-labelledby="profile-settings-title"
             onClick={(event) => event.stopPropagation()}
-            className="max-h-[min(90vh,48rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#101512] p-5 shadow-2xl sm:p-6"
+            className="profile-settings-dialog"
           >
             <header className="flex items-start justify-between gap-4">
               <div>
@@ -602,7 +612,8 @@ export function ProfileSettings({ compact = false }: { compact?: boolean }) {
               </>
             )}
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

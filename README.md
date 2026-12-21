@@ -36,7 +36,9 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 
 Public room links let anyone join without signing in. Private rooms require the room password before the browser, chat, reactions, or participant presence can be accessed. Private-room access is granted with a signed, HTTP-only cookie and expires after eight hours. The room host can email an invitation; for a private room, share the password separately.
 
-Nicknames are room-local. The People list shows active participants and identifies the host; only the host can grant or revoke browser control for individual viewers. Pusher presence authorization is handled by `/api/pusher/auth`.
+Nicknames are room-local. The People list shows active participants and identifies the host; the host can toggle their own browser control and grant or revoke control for individual viewers. Pusher presence authorization is handled by `/api/pusher/auth`.
+
+The room lobby shows live participant avatars and counts for public rooms and private rooms the viewer has unlocked. Locked private-room rosters stay hidden.
 
 Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum four characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
 

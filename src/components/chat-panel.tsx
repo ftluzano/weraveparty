@@ -130,9 +130,11 @@ export function ChatPanel({
   const [reactingMessageId, setReactingMessageId] = useState("");
   const [activeReactionMessageId, setActiveReactionMessageId] = useState("");
   const [error, setError] = useState("");
+  const messageListRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const holdTimerRef = useRef<number | null>(null);
   const messageCountRef = useRef(0);
+  const shouldAutoScrollRef = useRef(true);
 
   useEffect(() => {
     if (!guestId) return;
@@ -262,8 +264,9 @@ export function ChatPanel({
   }, [guestId, roomId, username]);
 
   useEffect(() => {
-    if (messages.length > messageCountRef.current) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (messages.length > messageCountRef.current && shouldAutoScrollRef.current) {
+      const list = messageListRef.current;
+      if (list) list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
     }
     messageCountRef.current = messages.length;
   }, [messages.length]);
@@ -293,6 +296,13 @@ export function ChatPanel({
       window.clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
     }
+  }
+
+  function handleMessageListScroll() {
+    const list = messageListRef.current;
+    if (!list) return;
+    shouldAutoScrollRef.current =
+      list.scrollHeight - list.scrollTop - list.clientHeight < 120;
   }
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
@@ -367,7 +377,11 @@ export function ChatPanel({
 
   return (
     <div className="relative flex h-full min-h-[340px] flex-col">
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-4 sm:px-4">
+      <div
+        ref={messageListRef}
+        onScroll={handleMessageListScroll}
+        className="relative z-10 flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-4"
+      >
         {isLoading && messages.length === 0 && (
           <div className="flex flex-1 items-center justify-center gap-2 text-xs text-zinc-400">
             <LoaderCircle size={15} className="animate-spin text-amber-100" />
@@ -386,7 +400,7 @@ export function ChatPanel({
         {messages.map((message) => (
           <article
             key={message.id}
-            className={`group relative flex flex-col px-1 py-1 ${message.isMine ? "items-end" : "items-start"}`}
+            className={`group relative flex shrink-0 flex-col px-1 py-1 ${message.isMine ? "items-end" : "items-start"}`}
           >
             {activeReactionMessageId === message.id && (
               <div

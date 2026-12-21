@@ -551,7 +551,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           onBrowserUserId={setBrowserUserId}
         />
 
-        <aside className="room-chat-surface flex min-h-[480px] flex-col overflow-hidden rounded-2xl border border-emerald-100/15 shadow-[0_24px_70px_rgba(0,0,0,.3)] lg:min-h-0 lg:max-h-[calc(100vh-7.5rem)]">
+        <aside className="room-chat-surface flex h-[min(70dvh,620px)] min-h-[420px] flex-col overflow-hidden rounded-2xl border border-emerald-100/15 shadow-[0_24px_70px_rgba(0,0,0,.3)] lg:h-auto lg:min-h-0 lg:max-h-[calc(100vh-7.5rem)]">
           <div className="relative z-10 flex min-h-14 items-center justify-between border-b border-white/[.08] px-4">
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
               <MessageCircle size={15} className="text-accent" />

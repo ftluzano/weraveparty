@@ -3,6 +3,7 @@ import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { cleanupUnoccupiedRooms } from "@/lib/room-lifecycle";
+import { hasRoomAccess } from "@/lib/room-access";
 import { roomCapacitySlots, rooms } from "@/db/schema";
 import { isRecord } from "@/lib/validation";
 
@@ -20,7 +21,7 @@ function isSchemaError(error: unknown): boolean {
   return false;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: "Sign in to browse rooms." }, { status: 401 });
@@ -35,6 +36,7 @@ export async function GET() {
         id: rooms.id,
         name: rooms.name,
         isPublic: rooms.isPublic,
+        hostId: rooms.hostId,
         createdAt: rooms.createdAt,
       })
       .from(rooms)
@@ -60,6 +62,7 @@ export async function GET() {
             id: room.id,
             name: room.name,
             createdAt: room.createdAt.toISOString(),
+            canViewParticipants: true,
           })),
         privateRooms: activeRooms
           .filter((room) => !room.isPublic)
@@ -67,6 +70,7 @@ export async function GET() {
             id: room.id,
             name: room.name,
             createdAt: room.createdAt.toISOString(),
+            canViewParticipants: hasRoomAccess(request, room, userId),
           })),
       },
       { headers: { "Cache-Control": "no-store" } },

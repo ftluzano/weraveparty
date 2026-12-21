@@ -56,10 +56,7 @@ export async function POST(
   if (room.hostId !== userId) {
     return NextResponse.json({ error: "Only the room host can change browser control." }, { status: 403 });
   }
-  const memberId = body.memberId;
-  if (memberId === userId && !body.enabled) {
-    return NextResponse.json({ error: "The host's browser control cannot be revoked." }, { status: 400 });
-  }
+  const memberId = body.memberId === "self" ? userId : body.memberId;
 
   try {
     const sessionUrl = new URL(room.embedUrl);
