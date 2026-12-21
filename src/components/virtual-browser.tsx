@@ -672,11 +672,11 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   }
 
   function handleRemotePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
     if (event.pointerType === "touch") {
-      mobileKeyboardBridgeRef.current?.focus();
+      mobileKeyboardBridgeRef.current?.focus({ preventScroll: true });
     } else {
-      event.preventDefault();
-      event.currentTarget.focus();
+      event.currentTarget.focus({ preventScroll: true });
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     enableSharedAudioFromGesture();

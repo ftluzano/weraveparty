@@ -593,7 +593,7 @@ export function ChatPanel({
   const pinnedMessages = messages.filter((message) => message.isPinned);
 
   return (
-    <div className="relative flex h-full min-h-[340px] flex-col">
+    <div className="relative flex h-full min-h-0 flex-col lg:min-h-[340px]">
       <div
         ref={messageListRef}
         onScroll={handleMessageListScroll}

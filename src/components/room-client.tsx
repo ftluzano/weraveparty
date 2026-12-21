@@ -550,7 +550,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }
 
   return (
-    <main className="room-holiday-backdrop relative isolate flex min-h-screen flex-col overflow-hidden text-white">
+    <main className="room-holiday-backdrop relative isolate flex min-h-[100dvh] flex-col overflow-hidden text-white">
       <div aria-hidden="true" className="winter-snow" />
       {browserUserId && memberId && nicknameLoaded && (
         <RoomPresence
@@ -763,7 +763,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           onFullscreenChange={setIsBrowserFullscreen}
         />
 
-        <aside className="room-chat-surface flex h-[min(70dvh,620px)] min-h-[420px] flex-col overflow-hidden rounded-2xl border border-emerald-100/15 shadow-[0_24px_70px_rgba(0,0,0,.3)] lg:h-auto lg:min-h-0 lg:max-h-[calc(100vh-7.5rem)]">
+        <aside className="room-chat-surface flex h-[min(38dvh,340px)] min-h-[260px] flex-col overflow-hidden rounded-2xl border border-emerald-100/15 shadow-[0_24px_70px_rgba(0,0,0,.3)] lg:h-auto lg:min-h-0 lg:max-h-[calc(100vh-7.5rem)]">
           <div className="relative z-10 flex min-h-14 items-center justify-between border-b border-white/[.08] px-4">
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
               <MessageCircle size={15} className="text-accent" />
