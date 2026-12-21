@@ -465,7 +465,7 @@ export function ChatPanel({
               <div
                 role="group"
                 aria-label="React to message"
-                className={`mb-1 flex max-w-full items-center gap-1 rounded-full border border-white/10 bg-[#25272b] p-1 shadow-xl ${
+                className={`mb-1 flex max-w-full items-center gap-1 rounded-full border border-zinc-200 bg-white/95 p-1 shadow-xl shadow-black/20 ${
                   message.isMine ? "self-end" : "self-start"
                 }`}
               >
@@ -476,8 +476,8 @@ export function ChatPanel({
                     disabled={reactingMessageId === message.id}
                     onClick={() => void toggleReaction(message.id, emoji)}
                     aria-label={`React with ${emoji}`}
-                    className={`grid h-8 w-8 place-items-center rounded-full text-lg transition hover:scale-125 hover:bg-white/10 disabled:opacity-50 ${
-                      message.myReaction === emoji ? "bg-white/10" : ""
+                    className={`grid h-8 w-8 place-items-center rounded-full text-lg transition hover:scale-125 hover:bg-zinc-100 disabled:opacity-50 ${
+                      message.myReaction === emoji ? "bg-pink-100" : ""
                     }`}
                   >
                     {emoji}
@@ -508,7 +508,31 @@ export function ChatPanel({
                   {!message.avatarUrl && message.username.slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <div className="relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%]">
+              <div className={`relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%] ${
+                message.reactions.length > 0 ? "pt-3" : ""
+              }`}>
+                {message.reactions.length > 0 && (
+                  <div className="absolute right-1 top-0 z-10 flex max-w-full -translate-y-1/2 flex-wrap justify-end gap-1">
+                    {message.reactions.map(({ emoji, count }) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => void toggleReaction(message.id, emoji)}
+                        disabled={reactingMessageId === message.id}
+                        aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
+                        aria-pressed={message.myReaction === emoji}
+                        className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 py-0.5 text-xs shadow-md shadow-black/10 transition hover:scale-105 disabled:opacity-50 ${
+                          message.myReaction === emoji
+                            ? "border-pink-300 bg-pink-100 text-pink-700"
+                            : "border-zinc-200 bg-white text-zinc-700"
+                        }`}
+                      >
+                        <span>{emoji}</span>
+                        <span className="text-[10px]">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div
                   onDoubleClick={() => openReactionPicker(message.id)}
                   onPointerDown={(event) => startLongPress(event, message.id)}
@@ -519,34 +543,12 @@ export function ChatPanel({
                     event.preventDefault();
                     openReactionPicker(message.id);
                   }}
-                  className={`relative rounded-2xl px-3.5 py-2.5 text-sm leading-5 shadow-sm ${
+                  className={`relative rounded-[1.35rem] px-4 py-3 text-sm font-medium leading-5 shadow-sm shadow-black/10 ${
                     message.isMine
-                      ? "rounded-br-md bg-[#1688ff] text-white shadow-blue-950/30"
-                      : "rounded-bl-md border border-white/[.06] bg-[#2b2d31] text-zinc-100 shadow-black/20"
+                      ? "rounded-br-md bg-[#dce6ff] text-[#18243d]"
+                      : "rounded-bl-md border border-white/70 bg-[#f0eff4] text-[#25232b]"
                   }`}
                 >
-                  {message.reactions.length > 0 && (
-                    <div className="mb-1 flex flex-wrap justify-end gap-1">
-                      {message.reactions.map(({ emoji, count }) => (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() => void toggleReaction(message.id, emoji)}
-                          disabled={reactingMessageId === message.id}
-                          aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
-                          aria-pressed={message.myReaction === emoji}
-                          className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 py-0.5 text-xs shadow-sm transition hover:scale-105 disabled:opacity-50 ${
-                            message.myReaction === emoji
-                              ? "border-sky-300/50 bg-sky-400/15 text-sky-100"
-                              : "border-white/10 bg-[#202226] text-zinc-200"
-                          }`}
-                        >
-                          <span>{emoji}</span>
-                          <span className="text-[10px]">{count}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
                   {message.imageUrl && (
                     <button
                       type="button"
@@ -565,7 +567,7 @@ export function ChatPanel({
                     </button>
                   )}
                   {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
-                  <time className={`mt-1 block whitespace-nowrap text-right text-[9px] ${message.isMine ? "text-blue-100/75" : "text-zinc-400"}`}>
+                  <time className="mt-1 block whitespace-nowrap text-right text-[9px] text-zinc-500">
                     {formatTime(message.createdAt)}
                   </time>
                 </div>
@@ -574,7 +576,7 @@ export function ChatPanel({
                 type="button"
                 onClick={() => openReactionPicker(message.id)}
                 aria-label={`Add a reaction to ${message.username}'s message`}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10 bg-[#202226] text-zinc-300 shadow-lg transition hover:text-white md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               >
                 <SmilePlus size={14} />
               </button>
