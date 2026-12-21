@@ -636,8 +636,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
   function getRemotePointerPosition(clientX: number, clientY: number) {
     const video = pictureInPictureVideoRef.current;
-    const client = clientRef.current;
-    if (!video || !client || !video.videoWidth || !video.videoHeight || !client.width || !client.height) {
+    if (!video || !video.videoWidth || !video.videoHeight) {
       return null;
     }
 
@@ -657,8 +656,8 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     }
 
     return {
-      x: Math.min(client.width - 1, Math.floor(((clientX - left) / renderedWidth) * client.width)),
-      y: Math.min(client.height - 1, Math.floor(((clientY - top) / renderedHeight) * client.height)),
+      x: Math.max(0, Math.min(1, (clientX - left) / renderedWidth)),
+      y: Math.max(0, Math.min(1, (clientY - top) / renderedHeight)),
     };
   }
 
