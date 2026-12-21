@@ -197,8 +197,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
   useEffect(() => {
     let disposed = false;
-    let activeTabListenerAttached = false;
-    let updatedTabListenerAttached = false;
     let titleSyncTimeout: number | null = null;
     let titleSyncPromise: Promise<void> = Promise.resolve();
     let lastPublishedTitle: string | null | undefined;
@@ -269,25 +267,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       }
     };
 
-    function removeTabListeners(client: Awaited<ReturnType<typeof Hyperbeam>>) {
-      if (activeTabListenerAttached) {
-        void client.tabs.onActivated.removeListener(handleTabActivated).catch((reason: unknown) => {
-          console.error("Could not remove the Hyperbeam active-tab listener.", {
-            errorType: reason instanceof Error ? reason.name : "UnknownError",
-          });
-        });
-        activeTabListenerAttached = false;
-      }
-      if (updatedTabListenerAttached) {
-        void client.tabs.onUpdated.removeListener(handleTabUpdated).catch((reason: unknown) => {
-          console.error("Could not remove the Hyperbeam tab-title listener.", {
-            errorType: reason instanceof Error ? reason.name : "UnknownError",
-          });
-        });
-        updatedTabListenerAttached = false;
-      }
-    }
-
     async function connect() {
       try {
         const client = await Hyperbeam(container, room.embedUrl, {
@@ -328,18 +307,10 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           void (async () => {
             try {
               await client.tabs.onActivated.addListener(handleTabActivated);
-              if (disposed) {
-                await client.tabs.onActivated.removeListener(handleTabActivated);
-                return;
-              }
-              activeTabListenerAttached = true;
+              if (disposed) return;
 
               await client.tabs.onUpdated.addListener(handleTabUpdated);
-              if (disposed) {
-                await client.tabs.onUpdated.removeListener(handleTabUpdated);
-                return;
-              }
-              updatedTabListenerAttached = true;
+              if (disposed) return;
               scheduleNowWatchingSync(client);
             } catch (reason) {
               if (!disposed) {
@@ -387,7 +358,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     return () => {
       disposed = true;
       if (titleSyncTimeout !== null) window.clearTimeout(titleSyncTimeout);
-      if (tabTrackingClient) removeTabListeners(tabTrackingClient);
       if (pictureInPictureVideo && document.pictureInPictureElement === pictureInPictureVideo) {
         void document.exitPictureInPicture().catch((reason: unknown) => {
           console.error("Could not close picture-in-picture after disconnect.", {

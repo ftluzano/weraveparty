@@ -7,10 +7,11 @@ import { isRecord } from "@/lib/validation";
 
 const EMPTY_ROOM_GRACE_PERIOD_MS = 60 * 1000;
 
-export async function getOccupiedRoomChannels(): Promise<Set<string>> {
+async function hasNonObserverRoomMembers(roomId: string): Promise<boolean> {
+  const channelName = `presence-room-${roomId}`;
   const response = await getPusher().get({
     path: "/channels",
-    params: { filter_by_prefix: "presence-room-", info: "user_count" },
+    params: { filter_by_prefix: channelName, info: "user_count" },
   });
   if (!response.ok) {
     throw new Error(`Pusher channel lookup failed with status ${response.status}.`);
@@ -20,14 +21,31 @@ export async function getOccupiedRoomChannels(): Promise<Set<string>> {
   if (!isRecord(payload) || !isRecord(payload.channels)) {
     throw new Error("Pusher returned an invalid room channel list.");
   }
-  const occupied = new Set<string>();
-  for (const [channelName, channel] of Object.entries(payload.channels)) {
-    if (!isRecord(channel) || typeof channel.user_count !== "number") {
-      throw new Error("Pusher returned invalid room channel details.");
-    }
-    if (channel.user_count > 0) occupied.add(channelName);
+  const channel = payload.channels[channelName];
+  if (!channel) return false;
+  if (!isRecord(channel) || typeof channel.user_count !== "number") {
+    throw new Error("Pusher returned invalid room channel details.");
   }
-  return occupied;
+  if (channel.user_count === 0) return false;
+
+  const usersResponse = await getPusher().get({
+    path: `/channels/${encodeURIComponent(channelName)}/users`,
+  });
+  if (!usersResponse.ok) {
+    throw new Error(`Pusher room member lookup failed with status ${usersResponse.status}.`);
+  }
+  const usersPayload: unknown = await usersResponse.json();
+  if (!isRecord(usersPayload) || !Array.isArray(usersPayload.users)) {
+    throw new Error("Pusher returned an invalid room member list.");
+  }
+
+  const observerPrefix = `observer-${roomId}-`;
+  return usersPayload.users.some((user) => {
+    if (!isRecord(user) || typeof user.id !== "string") {
+      throw new Error("Pusher returned invalid room member details.");
+    }
+    return !user.id.startsWith(observerPrefix);
+  });
 }
 
 export async function removeRoomIfUnoccupied(roomId: string, immediate = false): Promise<boolean> {
@@ -53,8 +71,7 @@ export async function removeRoomIfUnoccupied(roomId: string, immediate = false):
   }
   if (!immediate && Date.now() - room.createdAt.getTime() < EMPTY_ROOM_GRACE_PERIOD_MS) return false;
 
-  const initiallyOccupied = await getOccupiedRoomChannels();
-  if (initiallyOccupied.has(`presence-room-${room.id}`)) return false;
+  if (await hasNonObserverRoomMembers(room.id)) return false;
 
   const [deactivated] = await db
     .update(rooms)
@@ -63,9 +80,9 @@ export async function removeRoomIfUnoccupied(roomId: string, immediate = false):
     .returning({ id: rooms.id });
   if (!deactivated) return false;
 
-  let occupiedAfterDeactivation: Set<string>;
+  let occupiedAfterDeactivation: boolean;
   try {
-    occupiedAfterDeactivation = await getOccupiedRoomChannels();
+    occupiedAfterDeactivation = await hasNonObserverRoomMembers(room.id);
   } catch (error) {
     try {
       await db.update(rooms).set({ isActive: true }).where(eq(rooms.id, room.id));
@@ -78,7 +95,7 @@ export async function removeRoomIfUnoccupied(roomId: string, immediate = false):
     throw error;
   }
 
-  if (occupiedAfterDeactivation.has(`presence-room-${room.id}`)) {
+  if (occupiedAfterDeactivation) {
     await db.update(rooms).set({ isActive: true }).where(eq(rooms.id, room.id));
     return false;
   }
