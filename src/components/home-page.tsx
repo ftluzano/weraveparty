@@ -5,7 +5,7 @@ import { ArrowDown, ArrowRight, Gift, Globe2, Link2, LoaderCircle, LockKeyhole, 
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useState } from "react";
 import { ProfileSettings } from "@/components/profile-settings";
 import { RoomDirectory } from "@/components/room-directory";
 
@@ -26,6 +26,12 @@ export function HomePage() {
   const [createError, setCreateError] = useState("");
   const [joinError, setJoinError] = useState("");
   const [hasReachedRoomLimit, setHasReachedRoomLimit] = useState(false);
+  const [roomCapacity, setRoomCapacity] = useState<number | null>(null);
+
+  const handleRoomCapacityChange = useCallback((full: boolean, capacity: number) => {
+    setHasReachedRoomLimit(full);
+    setRoomCapacity(capacity);
+  }, []);
 
   async function createRoom() {
     const normalizedName = roomName.trim().replace(/\s+/g, " ");
@@ -73,6 +79,14 @@ export function HomePage() {
         if (response.status === 409 && payload && typeof payload === "object" &&
           "code" in payload && payload.code === "ROOM_CAPACITY_REACHED") {
           setHasReachedRoomLimit(true);
+          if (
+            "roomCapacity" in payload &&
+            typeof payload.roomCapacity === "number" &&
+            Number.isInteger(payload.roomCapacity) &&
+            payload.roomCapacity >= 0
+          ) {
+            setRoomCapacity(payload.roomCapacity);
+          }
         }
         throw new Error(
           serverError ??
@@ -154,7 +168,9 @@ export function HomePage() {
             <div className="flex flex-col justify-center gap-3 sm:flex-row">
               {isSignedIn && hasReachedRoomLimit ? (
                 <p className="rounded-xl border border-amber-100/15 bg-amber-100/[.05] px-4 py-3 text-sm text-amber-100/80">
-                  Both virtual browser rooms are currently in use.
+                  {roomCapacity && roomCapacity > 0
+                    ? `All ${roomCapacity} virtual browser rooms are currently in use.`
+                    : "Room creation is currently unavailable. Try again later."}
                 </p>
               ) : isSignedIn ? (
                 <button
@@ -296,7 +312,7 @@ export function HomePage() {
             </form>
           </div>
 
-          {isSignedIn ? <RoomDirectory onCapacityChange={setHasReachedRoomLimit} /> : <div
+          {isSignedIn ? <RoomDirectory onCapacityChange={handleRoomCapacityChange} /> : <div
             aria-hidden="true"
             className="animate-enter showcase-card relative mx-auto flex aspect-[1.32] w-full max-w-lg flex-col overflow-hidden rounded-[1.75rem]"
           >

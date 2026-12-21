@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { cleanupUnoccupiedRooms } from "@/lib/room-lifecycle";
 import { hasRoomAccess } from "@/lib/room-access";
 import { roomCapacitySlots, rooms } from "@/db/schema";
+import { getHyperbeamRoomCapacity } from "@/lib/hyperbeam-accounts";
 import { isRecord } from "@/lib/validation";
 
 function isSchemaError(error: unknown): boolean {
@@ -50,12 +51,15 @@ export async function GET(request: Request) {
         isNull(roomCapacitySlots.roomId),
         gt(roomCapacitySlots.reservationExpiresAt, new Date()),
       ));
+    const roomCapacity = getHyperbeamRoomCapacity();
 
     return NextResponse.json(
       {
         activeRoomCount: activeRooms.length,
         pendingReservationCount: pendingReservations.length,
-        roomCapacityReached: activeRooms.length + pendingReservations.length >= 2,
+        roomCapacity,
+        roomCapacityReached: roomCapacity > 0 &&
+          activeRooms.length + pendingReservations.length >= roomCapacity,
         publicRooms: activeRooms
           .filter((room) => room.isPublic)
           .map((room) => ({

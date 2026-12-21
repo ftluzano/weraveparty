@@ -13,8 +13,8 @@ import {
 import {
   getConfiguredHyperbeamKeySlots,
   getHyperbeamApiKey,
+  getHyperbeamRoomCapacity,
   getHyperbeamKeySlotForCapacitySlot,
-  HYPERBEAM_ROOMS_PER_ACCOUNT,
 } from "@/lib/hyperbeam-accounts";
 import { isRecord } from "@/lib/validation";
 
@@ -183,11 +183,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Could not check room capacity. Please try again." }, { status: 503 });
   }
   if (!reservation) {
-    const roomCapacity = configuredKeySlots.length * HYPERBEAM_ROOMS_PER_ACCOUNT;
+    const roomCapacity = getHyperbeamRoomCapacity();
     return NextResponse.json(
       {
         error: `All ${roomCapacity} Hyperbeam room slots are in use. Try again when a room closes.`,
         code: "ROOM_CAPACITY_REACHED",
+        roomCapacity,
       },
       { status: 409 },
     );

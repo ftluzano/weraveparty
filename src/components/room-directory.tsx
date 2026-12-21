@@ -157,7 +157,11 @@ function RoomParticipantBubbles({
   );
 }
 
-export function RoomDirectory({ onCapacityChange }: { onCapacityChange?: (full: boolean) => void }) {
+export function RoomDirectory({
+  onCapacityChange,
+}: {
+  onCapacityChange?: (full: boolean, roomCapacity: number) => void;
+}) {
   const router = useRouter();
   const { userId } = useAuth();
   const [publicRooms, setPublicRooms] = useState<ListedRoom[]>([]);
@@ -189,8 +193,11 @@ export function RoomDirectory({ onCapacityChange }: { onCapacityChange?: (full: 
       }
       setPublicRooms(readRooms(payload.publicRooms));
       setPrivateRooms(readRooms(payload.privateRooms));
-      if (typeof payload.roomCapacityReached === "boolean") {
-        onCapacityChange?.(payload.roomCapacityReached);
+      if (
+        typeof payload.roomCapacityReached === "boolean" &&
+        typeof payload.roomCapacity === "number"
+      ) {
+        onCapacityChange?.(payload.roomCapacityReached, payload.roomCapacity);
       }
     } catch (reason) {
       setLoadError(reason instanceof Error ? reason.message : "Could not load rooms.");

@@ -18,6 +18,10 @@ export function getConfiguredHyperbeamKeySlots(): number[] {
   });
 }
 
+export function getHyperbeamRoomCapacity(): number {
+  return getConfiguredHyperbeamKeySlots().length * HYPERBEAM_ROOMS_PER_ACCOUNT;
+}
+
 export function getHyperbeamApiKey(keySlot: number): string | null {
   if (!Number.isInteger(keySlot) || keySlot < 1 || keySlot > hyperbeamApiKeys.length) {
     return null;
