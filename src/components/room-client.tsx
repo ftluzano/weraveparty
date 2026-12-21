@@ -32,6 +32,7 @@ type RoomDetails = {
   name: string;
   embedUrl: string;
   adminToken?: string;
+  nowWatching: string | null;
 };
 
 async function readJsonResponse(response: Response): Promise<unknown> {
@@ -54,6 +55,7 @@ function formatElapsedTime(totalSeconds: number): string {
 export function RoomClient({ roomId }: { roomId: string }) {
   const { isLoaded, user } = useUser();
   const [room, setRoom] = useState<RoomDetails | null>(null);
+  const [nowWatching, setNowWatching] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("Guest");
   const [nicknameDraft, setNicknameDraft] = useState("");
   const [guestId, setGuestId] = useState("");
@@ -150,12 +152,16 @@ export function RoomClient({ roomId }: { roomId: string }) {
           id: payload.id,
           name: payload.name,
           embedUrl: payload.embedUrl,
+          nowWatching: "nowWatching" in payload && typeof payload.nowWatching === "string"
+            ? payload.nowWatching
+            : null,
           ...( "adminToken" in payload && typeof payload.adminToken === "string"
             ? { adminToken: payload.adminToken }
             : {}),
         };
         if (!cancelled) {
           setRoom(roomDetails);
+          setNowWatching(roomDetails.nowWatching);
           setIsLocked(false);
         }
       } catch (reason) {
@@ -473,6 +479,9 @@ export function RoomClient({ roomId }: { roomId: string }) {
           />
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold">{room.name}</h1>
+            {nowWatching && (
+              <p className="truncate text-[10px] text-emerald-100/70">Now watching: {nowWatching}</p>
+            )}
             <p className="room-header-status hidden items-center gap-1.5 text-[11px] text-zinc-500 sm:flex">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               Live room
@@ -644,6 +653,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           ref={virtualBrowserRef}
           room={room}
           onBrowserUserId={setBrowserUserId}
+          onNowWatchingChange={setNowWatching}
           onFullscreenChange={setIsBrowserFullscreen}
         />
 
@@ -664,6 +674,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
               username={displayName.trim() || "Guest"}
               guestId={guestId}
               isHost={isHost}
+              onNowWatchingChange={setNowWatching}
             />
           </div>
         </aside>

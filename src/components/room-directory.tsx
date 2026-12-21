@@ -1,8 +1,7 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
-import { ArrowRight, Clock3, Globe2, Image as ImageIcon, LoaderCircle, LockKeyhole, RefreshCw, X } from "lucide-react";
-import Image from "next/image";
+import { ArrowRight, Clock3, Film, Globe2, LoaderCircle, LockKeyhole, RefreshCw, X } from "lucide-react";
 import Pusher, { type PresenceChannel } from "pusher-js";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -12,7 +11,7 @@ type ListedRoom = {
   name: string;
   createdAt: string;
   canViewParticipants: boolean;
-  coverImageUrl: string | null;
+  nowWatching: string | null;
 };
 
 type RoomParticipant = {
@@ -52,7 +51,7 @@ function readRooms(value: unknown): ListedRoom[] {
       name: room.name,
       createdAt: room.createdAt,
       canViewParticipants: room.canViewParticipants === true,
-      coverImageUrl: typeof room.coverImageUrl === "string" ? room.coverImageUrl : null,
+      nowWatching: typeof room.nowWatching === "string" ? room.nowWatching : null,
     }];
   });
 }
@@ -339,26 +338,24 @@ export function RoomDirectory({
         {rooms.map((room) => (
           <li key={room.id} className="group overflow-hidden rounded-2xl border border-white/[.08] bg-black/20 transition duration-200 hover:-translate-y-0.5 hover:border-emerald-100/20 hover:bg-white/[.025]">
             <div className="relative aspect-[1.8] overflow-hidden bg-[#17201a]">
-              {room.coverImageUrl ? (
-                <Image
-                  src={room.coverImageUrl}
-                  alt={`${room.name} room cover`}
-                  fill
-                  unoptimized
-                  sizes="(max-width: 640px) 90vw, 320px"
-                  className="object-cover transition duration-500 group-hover:scale-[1.035]"
-                />
-              ) : (
-                <div className="absolute inset-0 overflow-hidden bg-[radial-gradient(ellipse_at_75%_5%,rgba(202,167,105,.24),transparent_38%),linear-gradient(135deg,#243129,#101612_65%)]">
-                  <div className="absolute -right-8 -top-14 h-44 w-44 rounded-full border border-white/[.06]" />
-                  <div className="absolute -right-1 -top-7 h-32 w-32 rounded-full border border-white/[.06]" />
-                  <div className="absolute bottom-3 left-4 flex items-center gap-2 text-white/50">
-                    <ImageIcon size={14} />
-                    <span className="text-[10px] font-semibold uppercase tracking-[.18em]">Movie night</span>
-                  </div>
+              <div className="absolute inset-0 overflow-hidden bg-[radial-gradient(ellipse_at_75%_5%,rgba(202,167,105,.24),transparent_38%),linear-gradient(135deg,#243129,#101612_65%)]">
+                <div className="absolute -right-8 -top-14 h-44 w-44 rounded-full border border-white/[.06]" />
+                <div className="absolute -right-1 -top-7 h-32 w-32 rounded-full border border-white/[.06]" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/20" />
+                <div className="absolute inset-x-4 bottom-4">
+                  <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.18em] text-emerald-100/70">
+                    <Film size={13} />
+                    Now watching
+                  </p>
+                  <p className={`mt-1.5 max-h-[2.8rem] overflow-hidden text-base font-semibold leading-snug ${
+                    room.nowWatching ? "text-white" : "text-zinc-400"
+                  }`}>
+                    {room.nowWatching ?? (isPrivate && !room.canViewParticipants
+                      ? "Unlock to see what’s playing"
+                      : "Nothing playing yet")}
+                  </p>
                 </div>
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/20" />
+              </div>
               <span className={`absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium backdrop-blur-md ${
                 isPrivate
                   ? "border-amber-100/20 bg-black/45 text-amber-100"

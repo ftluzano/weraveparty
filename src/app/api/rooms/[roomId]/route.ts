@@ -33,6 +33,7 @@ export async function GET(
       hyperbeamAdminToken: rooms.hyperbeamAdminToken,
       isPublic: rooms.isPublic,
       isActive: rooms.isActive,
+      nowWatching: rooms.nowWatching,
     })
     .from(rooms)
     .where(eq(rooms.id, roomId))
@@ -57,10 +58,12 @@ export async function GET(
     name: string;
     embedUrl: string;
     adminToken?: string;
+    nowWatching: string | null;
   } = {
     id: room.id,
     name: room.name,
     embedUrl: room.hyperbeamEmbedUrl,
+    nowWatching: room.nowWatching,
   };
 
   if (userId && userId === room.hostId) {

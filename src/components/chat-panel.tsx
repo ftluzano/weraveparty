@@ -163,11 +163,13 @@ export function ChatPanel({
   username,
   guestId,
   isHost,
+  onNowWatchingChange,
 }: {
   roomId: string;
   username: string;
   guestId: string;
   isHost: boolean;
+  onNowWatchingChange: (title: string | null) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -256,6 +258,15 @@ export function ChatPanel({
             : message,
         ),
       );
+    });
+    channel.bind("now-watching-updated", (incoming: unknown) => {
+      if (
+        !isRecord(incoming) ||
+        (incoming.title !== null && typeof incoming.title !== "string")
+      ) {
+        return;
+      }
+      onNowWatchingChange(incoming.title);
     });
     channel.bind("client-typing", (incoming: unknown) => {
       if (!isRecord(incoming) || typeof incoming.username !== "string") return;
@@ -358,7 +369,7 @@ export function ChatPanel({
       pusher.unsubscribe(channelName);
       pusher.disconnect();
     };
-  }, [guestId, roomId]);
+  }, [guestId, onNowWatchingChange, roomId]);
 
   useEffect(() => {
     if (messages.length > messageCountRef.current && shouldAutoScrollRef.current) {

@@ -10,6 +10,7 @@ export const rooms = sqliteTable("rooms", {
   hyperbeamEmbedUrl: text("hyperbeam_embed_url").notNull(),
   hyperbeamAdminToken: text("hyperbeam_admin_token").notNull(),
   hyperbeamKeySlot: integer("hyperbeam_key_slot").notNull().default(1),
+  nowWatching: text("now_watching"),
   coverImageData: text("cover_image_data"),
   coverImageMimeType: text("cover_image_mime_type"),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),

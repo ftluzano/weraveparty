@@ -24,6 +24,17 @@ type RoomDetails = {
 };
 
 type PictureInPictureTrackType = "audio" | "video";
+const MAX_NOW_WATCHING_LENGTH = 160;
+
+function getNowWatchingTitle(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const title = value
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_NOW_WATCHING_LENGTH);
+  return title && !/^(?:new tab|google|about:blank)$/i.test(title) ? title : null;
+}
 
 async function readJsonResponse(response: Response): Promise<unknown> {
   const body = await response.text();
@@ -60,11 +71,12 @@ async function setBrowserControl(
 type VirtualBrowserProps = {
   room: RoomDetails;
   onBrowserUserId: (userId: string) => void;
+  onNowWatchingChange?: (title: string | null) => void;
   onFullscreenChange?: (isFullscreen: boolean) => void;
 };
 
 export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserProps>(
-  function VirtualBrowser({ room, onBrowserUserId, onFullscreenChange }, ref) {
+  function VirtualBrowser({ room, onBrowserUserId, onNowWatchingChange, onFullscreenChange }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clientRef = useRef<Awaited<ReturnType<typeof Hyperbeam>> | null>(null);
   const pictureInPictureVideoRef = useRef<HTMLVideoElement>(null);
@@ -172,10 +184,96 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
   useEffect(() => {
     let disposed = false;
+    let activeTabListenerAttached = false;
+    let updatedTabListenerAttached = false;
+    let titleSyncTimeout: number | null = null;
+    let titleSyncPromise: Promise<void> = Promise.resolve();
+    let lastPublishedTitle: string | null | undefined;
+    let tabTrackingClient: Awaited<ReturnType<typeof Hyperbeam>> | null = null;
     const currentContainer = containerRef.current;
     if (!currentContainer) return;
     const container: HTMLDivElement = currentContainer;
     const pictureInPictureVideo = pictureInPictureVideoRef.current;
+
+    async function syncNowWatchingTitle(client: Awaited<ReturnType<typeof Hyperbeam>>) {
+      try {
+        const tabs = await client.tabs.query({ active: true });
+        const activeTab = tabs.find((tab) => tab.active);
+        const title = getNowWatchingTitle(activeTab?.title);
+        if (disposed || title === lastPublishedTitle) return;
+
+        const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/now-watching`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title }),
+        });
+        const payload = await readJsonResponse(response);
+        if (!response.ok) {
+          const message = payload && typeof payload === "object" && "error" in payload &&
+            typeof payload.error === "string"
+            ? payload.error
+            : "Could not update the room's now-watching title.";
+          throw new Error(message);
+        }
+        if (
+          !payload ||
+          typeof payload !== "object" ||
+          !("nowWatching" in payload) ||
+          (payload.nowWatching !== null && typeof payload.nowWatching !== "string")
+        ) {
+          throw new Error("The server returned an invalid now-watching response.");
+        }
+        onNowWatchingChange?.(payload.nowWatching);
+        lastPublishedTitle = title;
+      } catch (reason) {
+        if (!disposed) {
+          console.error("Could not detect the active browser tab title.", {
+            errorType: reason instanceof Error ? reason.name : "UnknownError",
+          });
+        }
+      }
+    }
+
+    function scheduleNowWatchingSync(client: Awaited<ReturnType<typeof Hyperbeam>>, delay = 500) {
+      if (disposed) return;
+      if (titleSyncTimeout !== null) window.clearTimeout(titleSyncTimeout);
+      titleSyncTimeout = window.setTimeout(() => {
+        titleSyncTimeout = null;
+        titleSyncPromise = titleSyncPromise.then(() => syncNowWatchingTitle(client));
+      }, delay);
+    }
+
+    const handleTabActivated = () => {
+      if (tabTrackingClient) scheduleNowWatchingSync(tabTrackingClient);
+    };
+    const handleTabUpdated = (
+      _tabId: number,
+      changeInfo: { title?: string },
+      tab: { active?: boolean },
+    ) => {
+      if (tab.active && changeInfo.title !== undefined && tabTrackingClient) {
+        scheduleNowWatchingSync(tabTrackingClient);
+      }
+    };
+
+    function removeTabListeners(client: Awaited<ReturnType<typeof Hyperbeam>>) {
+      if (activeTabListenerAttached) {
+        void client.tabs.onActivated.removeListener(handleTabActivated).catch((reason: unknown) => {
+          console.error("Could not remove the Hyperbeam active-tab listener.", {
+            errorType: reason instanceof Error ? reason.name : "UnknownError",
+          });
+        });
+        activeTabListenerAttached = false;
+      }
+      if (updatedTabListenerAttached) {
+        void client.tabs.onUpdated.removeListener(handleTabUpdated).catch((reason: unknown) => {
+          console.error("Could not remove the Hyperbeam tab-title listener.", {
+            errorType: reason instanceof Error ? reason.name : "UnknownError",
+          });
+        });
+        updatedTabListenerAttached = false;
+      }
+    }
 
     async function connect() {
       try {
@@ -211,6 +309,33 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
         onBrowserUserId(client.userId);
 
         if (room.adminToken) {
+          tabTrackingClient = client;
+          scheduleNowWatchingSync(client, 0);
+          void (async () => {
+            try {
+              await client.tabs.onActivated.addListener(handleTabActivated);
+              if (disposed) {
+                await client.tabs.onActivated.removeListener(handleTabActivated);
+                return;
+              }
+              activeTabListenerAttached = true;
+
+              await client.tabs.onUpdated.addListener(handleTabUpdated);
+              if (disposed) {
+                await client.tabs.onUpdated.removeListener(handleTabUpdated);
+                return;
+              }
+              updatedTabListenerAttached = true;
+              scheduleNowWatchingSync(client);
+            } catch (reason) {
+              if (!disposed) {
+                console.error("Could not monitor the active Hyperbeam tab.", {
+                  errorType: reason instanceof Error ? reason.name : "UnknownError",
+                });
+              }
+            }
+          })();
+
           setIsGrantingHostControl(true);
           try {
             await setBrowserControl(room.id, client.userId, true);
@@ -246,6 +371,8 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     void connect();
     return () => {
       disposed = true;
+      if (titleSyncTimeout !== null) window.clearTimeout(titleSyncTimeout);
+      if (tabTrackingClient) removeTabListeners(tabTrackingClient);
       if (pictureInPictureVideo && document.pictureInPictureElement === pictureInPictureVideo) {
         void document.exitPictureInPicture().catch((reason: unknown) => {
           console.error("Could not close picture-in-picture after disconnect.", {
@@ -262,7 +389,15 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [attachPictureInPictureTrack, connectionAttempt, onBrowserUserId, room.adminToken, room.embedUrl, room.id]);
+  }, [
+    attachPictureInPictureTrack,
+    connectionAttempt,
+    onBrowserUserId,
+    onNowWatchingChange,
+    room.adminToken,
+    room.embedUrl,
+    room.id,
+  ]);
 
   async function togglePictureInPicture() {
     const video = pictureInPictureVideoRef.current;

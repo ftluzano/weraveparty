@@ -16,52 +16,13 @@ import {
   getHyperbeamRoomCapacity,
   getHyperbeamKeySlotForCapacitySlot,
 } from "@/lib/hyperbeam-accounts";
-import { getImageMimeType } from "@/lib/image-validation";
 import { isRecord } from "@/lib/validation";
-
-const MAX_ROOM_COVER_BYTES = 1024 * 1024;
-const allowedRoomCoverMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 type HyperbeamSession = {
   session_id: string;
   embed_url: string;
   admin_token: string;
 };
-
-function parseRoomCover(value: unknown):
-  | { imageData: string; imageMimeType: string }
-  | { error: string; status: number }
-  | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string") {
-    return { error: "Choose a valid JPEG, PNG, or WebP room cover.", status: 415 };
-  }
-  if (value.length > Math.ceil(MAX_ROOM_COVER_BYTES / 3) * 4 + 32) {
-    return { error: "Room cover images must be 1 MB or smaller.", status: 413 };
-  }
-
-  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
-  if (!match) {
-    return { error: "Choose a valid JPEG, PNG, or WebP room cover.", status: 415 };
-  }
-
-  const [, declaredMimeType, encodedImage] = match;
-  const bytes = Buffer.from(encodedImage, "base64");
-  if (bytes.length > MAX_ROOM_COVER_BYTES) {
-    return { error: "Room cover images must be 1 MB or smaller.", status: 413 };
-  }
-  const detectedMimeType = getImageMimeType(bytes);
-  if (
-    !detectedMimeType ||
-    !allowedRoomCoverMimeTypes.has(detectedMimeType) ||
-    detectedMimeType !== declaredMimeType ||
-    bytes.toString("base64") !== encodedImage
-  ) {
-    return { error: "Choose a valid JPEG, PNG, or WebP room cover.", status: 415 };
-  }
-
-  return { imageData: encodedImage, imageMimeType: detectedMimeType };
-}
 
 function isHyperbeamSession(value: unknown): value is HyperbeamSession {
   if (
@@ -173,11 +134,6 @@ export async function POST(request: Request) {
   }
   if (roomName.length > 48) {
     return NextResponse.json({ error: "Room names must be 48 characters or fewer." }, { status: 400 });
-  }
-
-  const roomCover = parseRoomCover(body.coverImage);
-  if (roomCover && "error" in roomCover) {
-    return NextResponse.json({ error: roomCover.error }, { status: roomCover.status });
   }
 
   if (body.visibility !== undefined) {
@@ -302,8 +258,6 @@ export async function POST(request: Request) {
       hyperbeamEmbedUrl: session.embed_url,
       hyperbeamAdminToken: session.admin_token,
       hyperbeamKeySlot,
-      coverImageData: roomCover?.imageData ?? null,
-      coverImageMimeType: roomCover?.imageMimeType ?? null,
       isActive: true,
       isPublic,
       passwordHash,

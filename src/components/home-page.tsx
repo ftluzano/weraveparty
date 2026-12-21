@@ -1,31 +1,13 @@
 "use client";
 
 import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
-import { ArrowDown, ArrowRight, Gift, Globe2, ImagePlus, Link2, LoaderCircle, LockKeyhole, Snowflake, X } from "lucide-react";
+import { ArrowDown, ArrowRight, Gift, Globe2, Link2, LoaderCircle, LockKeyhole, Snowflake } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChangeEvent, FormEvent, useCallback, useState } from "react";
+import { FormEvent, useCallback, useState } from "react";
 import { ProfileSettings } from "@/components/profile-settings";
 import { RoomDirectory } from "@/components/room-directory";
-
-const MAX_ROOM_COVER_BYTES = 1024 * 1024;
-const allowedRoomCoverTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read the selected cover image."));
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        resolve(reader.result);
-      } else {
-        reject(new Error("Could not read the selected cover image."));
-      }
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 function getRoomId(value: string): string {
   const input = value.trim();
@@ -37,9 +19,6 @@ export function HomePage() {
   const router = useRouter();
   const { isSignedIn } = useAuth();
   const [roomName, setRoomName] = useState("");
-  const [coverImageDataUrl, setCoverImageDataUrl] = useState<string | null>(null);
-  const [coverImageName, setCoverImageName] = useState("");
-  const [isReadingCover, setIsReadingCover] = useState(false);
   const [visibility, setVisibility] = useState<"public" | "private">("public");
   const [roomPassword, setRoomPassword] = useState("");
   const [joinValue, setJoinValue] = useState("");
@@ -54,34 +33,7 @@ export function HomePage() {
     setRoomCapacity(capacity);
   }, []);
 
-  async function selectRoomCover(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    if (!allowedRoomCoverTypes.has(file.type)) {
-      setCreateError("Choose a JPEG, PNG, or WebP cover image.");
-      return;
-    }
-    if (file.size > MAX_ROOM_COVER_BYTES) {
-      setCreateError("Room cover images must be 1 MB or smaller.");
-      return;
-    }
-
-    setIsReadingCover(true);
-    try {
-      setCoverImageDataUrl(await readFileAsDataUrl(file));
-      setCoverImageName(file.name);
-      setCreateError("");
-    } catch (reason) {
-      setCreateError(reason instanceof Error ? reason.message : "Could not read the selected cover image.");
-    } finally {
-      setIsReadingCover(false);
-    }
-  }
-
   async function createRoom() {
-    if (isReadingCover) return;
     const normalizedName = roomName.trim().replace(/\s+/g, " ");
     if (!normalizedName) {
       setCreateError("Enter a room name before creating the room.");
@@ -105,7 +57,6 @@ export function HomePage() {
         body: JSON.stringify({
           name: normalizedName,
           visibility,
-          ...(coverImageDataUrl ? { coverImage: coverImageDataUrl } : {}),
           ...(visibility === "private" ? { password: roomPassword } : {}),
         }),
       });
@@ -224,12 +175,12 @@ export function HomePage() {
               ) : isSignedIn ? (
                 <button
                   onClick={createRoom}
-                  disabled={isCreating || isReadingCover}
+                  disabled={isCreating}
                   className="holiday-button-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold disabled:cursor-wait disabled:opacity-70"
                 >
-                  {isCreating || isReadingCover ? <LoaderCircle size={18} className="animate-spin" /> : <Gift size={18} />}
-                  {isCreating ? "Preparing your room…" : isReadingCover ? "Loading cover…" : "Create a room"}
-                  {!isCreating && !isReadingCover && <ArrowRight size={17} />}
+                  {isCreating ? <LoaderCircle size={18} className="animate-spin" /> : <Gift size={18} />}
+                  {isCreating ? "Preparing your room…" : "Create a room"}
+                  {!isCreating && <ArrowRight size={17} />}
                 </button>
               ) : (
                 <SignInButton mode="modal">
@@ -273,54 +224,6 @@ export function HomePage() {
                   required
                   className="holiday-input w-full rounded-lg px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-500"
                 />
-                <div className="mt-4">
-                  <span className="mb-2 block text-sm font-medium text-zinc-300">Room cover <span className="text-zinc-500">(optional)</span></span>
-                  {coverImageDataUrl ? (
-                    <div className="relative overflow-hidden rounded-xl border border-white/10">
-                      <div className="relative aspect-[2.4]">
-                        <Image
-                          src={coverImageDataUrl}
-                          alt={`Preview of ${coverImageName}`}
-                          fill
-                          unoptimized
-                          className="object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-                      </div>
-                      <span className="absolute bottom-2 left-3 max-w-[75%] truncate text-xs font-medium text-white">
-                        {coverImageName}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCoverImageDataUrl(null);
-                          setCoverImageName("");
-                          setCreateError("");
-                        }}
-                        aria-label="Remove room cover"
-                        className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-black/60 text-white transition hover:bg-black/80"
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  ) : (
-                    <label
-                      htmlFor="room-cover"
-                      className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-white/[.025] px-4 py-4 text-xs font-medium text-zinc-300 transition hover:border-amber-100/30 hover:bg-white/[.045]"
-                    >
-                      <ImagePlus size={16} className="text-amber-100" />
-                      Add a cover image
-                      <input
-                        id="room-cover"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        className="sr-only"
-                        onChange={(event) => void selectRoomCover(event)}
-                      />
-                    </label>
-                  )}
-                  <p className="mt-1.5 text-left text-[11px] text-zinc-500">JPEG, PNG, or WebP · up to 1 MB</p>
-                </div>
                 {createError && <p role="alert" className="mt-2 text-left text-sm text-rose-300">{createError}</p>}
                 <fieldset className="mt-4">
                   <legend className="mb-2 text-left text-sm font-medium text-zinc-300">Room privacy</legend>
