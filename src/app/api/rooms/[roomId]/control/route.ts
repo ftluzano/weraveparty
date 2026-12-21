@@ -29,17 +29,22 @@ export async function POST(
 
   if (
     !isRecord(body) ||
+    typeof body.userId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.userId) ||
     (body.memberId !== undefined &&
       (typeof body.memberId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.memberId))) ||
     typeof body.enabled !== "boolean"
   ) {
-    return NextResponse.json({ error: "A control state is required." }, { status: 400 });
+    return NextResponse.json({ error: "A participant and control state are required." }, { status: 400 });
   }
 
   const [room] = await getDb()
     .select({
+      id: rooms.id,
       hostId: rooms.hostId,
       isActive: rooms.isActive,
+      embedUrl: rooms.hyperbeamEmbedUrl,
+      adminToken: rooms.hyperbeamAdminToken,
     })
     .from(rooms)
     .where(eq(rooms.id, roomId))
@@ -53,6 +58,30 @@ export async function POST(
   }
 
   try {
+    const sessionUrl = new URL(room.embedUrl);
+    if (
+      sessionUrl.protocol !== "https:" ||
+      !sessionUrl.hostname.endsWith(".hyperbeam.com")
+    ) {
+      throw new Error("Stored Hyperbeam embed URL has an invalid origin.");
+    }
+    sessionUrl.search = "";
+    sessionUrl.hash = "";
+    const baseUrl = sessionUrl.toString().replace(/\/$/, "");
+    const operation = body.enabled ? "addRoles" : "removeRoles";
+    const response = await fetch(`${baseUrl}/${operation}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${room.adminToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([[body.userId], ["control"]]),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      throw new Error(`Hyperbeam ${operation} failed with status ${response.status}.`);
+    }
+
     if (body.memberId) {
       await getPusher().trigger(`presence-room-${roomId}`, "room-control-updated", {
         memberId: body.memberId === "self" ? userId : body.memberId,
@@ -60,12 +89,13 @@ export async function POST(
       });
     }
   } catch (error) {
-    console.error("Could not broadcast the browser control change.", {
+    console.error("Could not update Hyperbeam browser control.", {
       errorType: error instanceof Error ? error.name : "UnknownError",
+      message: error instanceof Error ? error.message : "Unknown error",
     });
     return NextResponse.json(
-      { error: "Browser control changed, but participants could not be notified." },
-      { status: 503 },
+      { error: "Could not update browser control. Please try again." },
+      { status: 502 },
     );
   }
 

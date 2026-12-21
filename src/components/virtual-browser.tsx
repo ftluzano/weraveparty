@@ -47,37 +47,24 @@ async function readJsonResponse(response: Response): Promise<unknown> {
 }
 
 async function setBrowserControl(
-  client: Awaited<ReturnType<typeof Hyperbeam>>,
   roomId: string,
   browserUserId: string,
   enabled: boolean,
   memberId?: string,
 ): Promise<void> {
-  if (enabled) {
-    if (!await client.addRoles([browserUserId], ["control"], false)) {
-      throw new Error("Hyperbeam did not grant browser control.");
-    }
-  } else {
-    if (!await client.removeRoles([browserUserId], ["control"], false)) {
-      throw new Error("Hyperbeam did not revoke browser control.");
-    }
-  }
+  const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: browserUserId, enabled, ...(memberId ? { memberId } : {}) }),
+  });
+  const payload = await readJsonResponse(response);
+  const message =
+    payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+      ? payload.error
+      : "Could not update browser control.";
 
-  if (memberId) {
-    const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/control`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled, memberId }),
-    });
-    const payload = await readJsonResponse(response);
-    const message =
-      payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-        ? payload.error
-        : "Could not notify room participants about the control change.";
-
-    if (!response.ok) {
-      throw new Error(message);
-    }
+  if (!response.ok) {
+    throw new Error(message);
   }
 }
 
@@ -378,7 +365,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
           setIsGrantingHostControl(true);
           try {
-            await setBrowserControl(client, room.id, client.userId, true);
+            await setBrowserControl(room.id, client.userId, true);
             if (!disposed) {
               setIsHostControlReady(true);
               setHostControlError("");
@@ -524,7 +511,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     setIsGrantingHostControl(true);
     setHostControlError("");
     try {
-      await setBrowserControl(client, room.id, client.userId, true);
+      await setBrowserControl(room.id, client.userId, true);
       setIsHostControlReady(true);
     } catch (reason) {
       console.error("Could not grant the host browser control.", {
@@ -546,7 +533,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     setIsGrantingHostControl(true);
     setHostControlError("");
     try {
-      await setBrowserControl(client, room.id, client.userId, enabled, "self");
+      await setBrowserControl(room.id, client.userId, enabled, "self");
       setIsHostControlReady(enabled);
     } catch (reason) {
       console.error("Could not update host browser control.", {
