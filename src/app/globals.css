@@ -184,6 +184,14 @@ button {
 }
 
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 950px) {
+  .room-main-header {
+    justify-content: flex-end;
+  }
+
+  .room-header-fullscreen {
+    display: none !important;
+  }
+
   .room-header-status,
   .room-header-title,
   .room-header-controls,
@@ -212,13 +220,12 @@ button {
 }
 
 @media (max-width: 639px) {
-  .room-header-fullscreen .room-header-title,
-  .room-header-fullscreen .room-header-controls {
+  .room-header-fullscreen {
     display: none !important;
   }
 
-  .room-header-fullscreen .room-landscape-fullscreen-button {
-    display: inline-flex !important;
+  .browser-toolbar-fullscreen-toggle {
+    display: none !important;
   }
 }
 

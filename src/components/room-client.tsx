@@ -457,7 +457,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           onKicked={handleKicked}
         />
       )}
-      <header className={`relative z-20 flex min-h-16 items-center justify-between gap-3 border-b border-white/[.07] bg-black/10 px-4 backdrop-blur-md sm:px-6 ${
+      <header className={`room-main-header relative z-20 flex min-h-16 items-center justify-between gap-3 border-b border-white/[.07] bg-black/10 px-4 backdrop-blur-md sm:px-6 ${
         isBrowserFullscreen ? "room-header-fullscreen" : ""
       }`}>
         <div className="room-header-title flex min-w-0 items-center gap-3">

@@ -349,7 +349,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
             onClick={() => void toggleFullscreen()}
             aria-label={isFullscreen ? "Exit full screen" : "View browser full screen"}
             title={isFullscreen ? "Exit full screen" : "View browser full screen"}
-            className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
+            className="browser-toolbar-fullscreen-toggle holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
           >
             {isFullscreen ? <Minimize2 size={14} /> : <Expand size={14} />}
             <span className="hidden sm:inline">{isFullscreen ? "Exit full screen" : "Full screen"}</span>
