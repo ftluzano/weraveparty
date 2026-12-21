@@ -672,10 +672,12 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   }
 
   function handleRemotePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    event.preventDefault();
     if (event.pointerType === "touch") {
+      event.currentTarget.removeAttribute("tabindex");
       mobileKeyboardBridgeRef.current?.focus({ preventScroll: true });
     } else {
+      event.preventDefault();
+      event.currentTarget.tabIndex = 0;
       event.currentTarget.focus({ preventScroll: true });
     }
     event.currentTarget.setPointerCapture(event.pointerId);
