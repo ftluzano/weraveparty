@@ -24,6 +24,24 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.protected-by-watermark {
+  position: fixed;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 40;
+  pointer-events: none;
+  user-select: none;
+  color: #ff3347;
+  font-family: Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif;
+  font-size: clamp(0.65rem, 1.4vw, 1rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transform: rotate(-6deg);
+  -webkit-text-stroke: 0.5px #30060b;
+  text-shadow: 2px 2px 0 #450b12, 3px 3px 0 rgba(0, 0, 0, 0.8), 0 0 8px rgba(255, 35, 55, 0.4);
+}
+
 button,
 input {
   font: inherit;

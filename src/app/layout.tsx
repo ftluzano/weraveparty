@@ -15,7 +15,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <ClerkProvider>
       <html lang="en">
-        <body>{children}</body>
+        <body>
+          {children}
+          <div aria-hidden="true" className="protected-by-watermark">
+            Protected by Damon
+          </div>
+        </body>
       </html>
     </ClerkProvider>
   );
