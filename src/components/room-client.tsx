@@ -467,7 +467,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           />
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold">{room.name}</h1>
-            <p className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <p className="hidden items-center gap-1.5 text-[11px] text-zinc-500 sm:flex">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               Live room
               <span

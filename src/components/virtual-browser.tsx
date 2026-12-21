@@ -377,12 +377,16 @@ export function VirtualBrowser({
               <button
                 type="button"
                 onClick={() => void toggleFullscreen()}
-                aria-label="Exit full screen"
-                title="Exit full screen"
-                className="absolute right-3 top-3 z-30 inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 bg-black/75 px-3 text-xs font-medium text-white shadow-lg backdrop-blur hover:bg-black/90"
+                aria-label="Exit browser full screen"
+                title="Exit browser full screen"
+                className="fixed z-[10000] inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/20 bg-black/80 text-white shadow-lg backdrop-blur hover:bg-black/95 sm:h-10 sm:w-auto sm:gap-2 sm:px-3 sm:text-xs sm:font-medium"
+                style={{
+                  right: "max(0.75rem, env(safe-area-inset-right))",
+                  top: "max(0.75rem, env(safe-area-inset-top))",
+                }}
               >
                 <Minimize2 size={15} />
-                <span>Exit</span>
+                <span className="hidden sm:inline">Exit full screen</span>
               </button>
             )}
             {!isReady && !error && (
