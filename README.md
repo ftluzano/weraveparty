@@ -81,6 +81,8 @@ Resend SMTP requires a verified sending domain. Otherwise, Clerk continues to se
 
 Add these values in **Vercel → Project → Settings → Environment Variables**. Add them to every environment where the app should run (Production, Preview, and/or Development), then redeploy after changing them.
 
+Production uses `https://weraveparty.me` as its canonical host; `www.weraveparty.me` redirects there so Clerk sessions and invitation links use the same origin. Set `APP_URL` to the canonical host. If you previously signed in on `www`, sign in again after the redirect.
+
 ```text
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 CLERK_SECRET_KEY
