@@ -658,6 +658,30 @@ export function ChatPanel({
                 <UserBadge badgeType={message.badgeType} />
               </p>
             )}
+            {message.reactions.length > 0 && (
+              <div className={`mb-1 flex max-w-[86%] flex-wrap gap-1 ${
+                message.isMine ? "self-end mr-2 justify-end" : "ml-9 self-start"
+              }`}>
+                {message.reactions.map(({ emoji, count }) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => void toggleReaction(message.id, emoji)}
+                    disabled={reactingMessageId === message.id}
+                    aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
+                    aria-pressed={message.myReaction === emoji}
+                    className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 py-0.5 text-xs shadow-md shadow-black/10 transition hover:scale-105 disabled:opacity-50 ${
+                      message.myReaction === emoji
+                        ? "border-pink-300 bg-pink-100 text-pink-700"
+                        : "border-zinc-200 bg-white text-zinc-700"
+                    }`}
+                  >
+                    <span>{emoji}</span>
+                    <span className="text-[10px]">{count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className={`flex w-full items-end gap-2 ${message.isMine ? "flex-row-reverse" : ""}`}>
               {!message.isMine && (
                 <span
@@ -673,31 +697,7 @@ export function ChatPanel({
                   {!message.avatarUrl && message.username.slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <div className={`relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%] ${
-                message.reactions.length > 0 ? "pt-3" : ""
-              }`}>
-                {message.reactions.length > 0 && (
-                  <div className="absolute right-1 top-0 z-10 flex max-w-full -translate-y-1/2 flex-wrap justify-end gap-1">
-                    {message.reactions.map(({ emoji, count }) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => void toggleReaction(message.id, emoji)}
-                        disabled={reactingMessageId === message.id}
-                        aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
-                        aria-pressed={message.myReaction === emoji}
-                        className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 py-0.5 text-xs shadow-md shadow-black/10 transition hover:scale-105 disabled:opacity-50 ${
-                          message.myReaction === emoji
-                            ? "border-pink-300 bg-pink-100 text-pink-700"
-                            : "border-zinc-200 bg-white text-zinc-700"
-                        }`}
-                      >
-                        <span>{emoji}</span>
-                        <span className="text-[10px]">{count}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
+              <div className="relative w-fit min-w-[4.5rem] max-w-[90%] sm:max-w-[86%]">
                 <div
                   onDoubleClick={() => openReactionPicker(message.id)}
                   onPointerDown={(event) => startLongPress(event, message.id)}
