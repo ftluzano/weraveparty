@@ -75,11 +75,18 @@ export async function POST(
         Authorization: `Bearer ${room.adminToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify([[body.userId], ["control"]]),
+      body: JSON.stringify([[body.userId], ["control"], false]),
       cache: "no-store",
     });
     if (!response.ok) {
-      throw new Error(`Hyperbeam ${operation} failed with status ${response.status}.`);
+      const responseBody = await response.text();
+      const details = responseBody
+        .replace(/\s+/g, " ")
+        .replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]")
+        .slice(0, 200);
+      throw new Error(
+        `Hyperbeam ${operation} failed with status ${response.status}.${details ? ` ${details}` : ""}`,
+      );
     }
 
     if (body.memberId) {
@@ -89,12 +96,18 @@ export async function POST(
       });
     }
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : "Unknown error";
     console.error("Could not update Hyperbeam browser control.", {
       errorType: error instanceof Error ? error.name : "UnknownError",
-      message: error instanceof Error ? error.message : "Unknown error",
+      message: errorMessage,
     });
     return NextResponse.json(
-      { error: "Could not update browser control. Please try again." },
+      {
+        error: errorMessage.startsWith("Hyperbeam ") ||
+            errorMessage.startsWith("Stored Hyperbeam ")
+          ? errorMessage
+          : "Could not update browser control. Please try again.",
+      },
       { status: 502 },
     );
   }

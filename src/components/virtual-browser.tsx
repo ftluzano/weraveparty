@@ -371,9 +371,10 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
               setHostControlError("");
             }
           } catch (reason) {
-            console.error("Could not grant the host browser control.", {
-              errorType: reason instanceof Error ? reason.name : "UnknownError",
-            });
+            console.error(
+              "Could not grant the host browser control:",
+              reason instanceof Error ? reason.message : "Unknown error",
+            );
             if (!disposed) {
               setHostControlError(
                 reason instanceof Error ? reason.message : "Could not enable host browser control.",
@@ -514,9 +515,10 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       await setBrowserControl(room.id, client.userId, true);
       setIsHostControlReady(true);
     } catch (reason) {
-      console.error("Could not grant the host browser control.", {
-        errorType: reason instanceof Error ? reason.name : "UnknownError",
-      });
+      console.error(
+        "Could not grant the host browser control:",
+        reason instanceof Error ? reason.message : "Unknown error",
+      );
       setHostControlError(
         reason instanceof Error ? reason.message : "Could not enable host browser control.",
       );
@@ -536,9 +538,10 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       await setBrowserControl(room.id, client.userId, enabled, "self");
       setIsHostControlReady(enabled);
     } catch (reason) {
-      console.error("Could not update host browser control.", {
-        errorType: reason instanceof Error ? reason.name : "UnknownError",
-      });
+      console.error(
+        "Could not update host browser control:",
+        reason instanceof Error ? reason.message : "Unknown error",
+      );
       setHostControlError(
         reason instanceof Error ? reason.message : "Could not update host browser control.",
       );
