@@ -85,6 +85,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const pictureInPictureVideoRef = useRef<HTMLVideoElement>(null);
   const pictureInPictureStreamRef = useRef<MediaStream | null>(null);
   const pictureInPictureTracksRef = useRef<Partial<Record<PictureInPictureTrackType, MediaStreamTrack>>>({});
+  const remotePointerRef = useRef<HTMLDivElement>(null);
   const [isReady, setIsReady] = useState(false);
   const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
   const [browserError, setBrowserError] = useState("");
@@ -677,15 +678,27 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     event.preventDefault();
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
+    updateRemotePointer(event);
     forwardRemoteMouseEvent(event, "mousedown");
   }
 
   function handleRemotePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    updateRemotePointer(event);
     forwardRemoteMouseEvent(event, "mousemove");
   }
 
   function handleRemotePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    updateRemotePointer(event);
     forwardRemoteMouseEvent(event, "mouseup");
+  }
+
+  function updateRemotePointer(event: ReactPointerEvent<HTMLDivElement>) {
+    const pointer = remotePointerRef.current;
+    if (!pointer) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    pointer.style.transform =
+      `translate3d(${event.clientX - bounds.left - 1}px, ${event.clientY - bounds.top - 1}px, 0)`;
+    pointer.style.visibility = "visible";
   }
 
   function handleRemoteKey(
@@ -894,8 +907,16 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 onKeyDown={(event) => handleRemoteKey(event, "keydown")}
                 onKeyUp={(event) => handleRemoteKey(event, "keyup")}
                 onContextMenu={(event) => event.preventDefault()}
-                className="absolute inset-0 z-[2] touch-none bg-transparent outline-none"
-              />
+                className="absolute inset-0 z-[2] touch-none cursor-none bg-transparent outline-none"
+              >
+                <div
+                  ref={remotePointerRef}
+                  aria-hidden="true"
+                  className="pointer-events-none invisible absolute left-0 top-0 z-[3] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.9)]"
+                >
+                  <MousePointer2 size={19} className="fill-white stroke-black" />
+                </div>
+              </div>
             )}
             {isFullscreen && (
               <button
