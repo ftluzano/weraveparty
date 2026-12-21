@@ -6,8 +6,8 @@ export const metadata: Metadata = {
   title: "Lets Rave!",
   description: "A shared browser and live chat for your next watch party.",
   icons: {
-    icon: "/werave-logo.png",
-    apple: "/werave-logo.png",
+    icon: "/badges/favcon.png",
+    apple: "/badges/favcon.png",
   },
 };
 

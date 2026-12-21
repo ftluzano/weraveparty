@@ -471,11 +471,11 @@ export function RoomClient({ roomId }: { roomId: string }) {
             <ArrowLeft size={17} />
           </Link>
           <Image
-            src="/werave-logo.png"
+            src="/badges/logo.png"
             alt="WeRaveParty"
-            width={43}
-            height={32}
-            className="hidden h-8 w-auto object-contain sm:block"
+            width={160}
+            height={90}
+            className="hidden h-9 w-auto object-contain sm:block"
           />
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold">{room.name}</h1>

@@ -115,7 +115,10 @@ function RoomParticipantBubbles({
       setPresenceStatus("live");
     }
 
-    channel.bind("pusher:subscription_succeeded", syncParticipants);
+    channel.bind("pusher:subscription_succeeded", () => {
+      window.clearTimeout(unavailableTimer);
+      syncParticipants();
+    });
     channel.bind("pusher:member_added", syncParticipants);
     channel.bind("pusher:member_removed", syncParticipants);
     channel.bind("pusher:subscription_error", () => {
