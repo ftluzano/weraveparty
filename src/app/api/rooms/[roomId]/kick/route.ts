@@ -4,12 +4,10 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { roomKicks, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
+import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
 import { getRoomKickResponse } from "@/lib/room-kicks";
 import { isRecord, isValidRoomId } from "@/lib/validation";
-
-const isValidGuestId = (value: string | null): value is string =>
-  value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 
 export async function GET(
   request: Request,
@@ -21,10 +19,6 @@ export async function GET(
   }
 
   const { userId } = await auth();
-  const guestId = new URL(request.url).searchParams.get("guestId");
-  if (!userId && !isValidGuestId(guestId)) {
-    return NextResponse.json({ error: "A guest identity is required." }, { status: 400 });
-  }
 
   const [room] = await getDb()
     .select({
@@ -46,7 +40,10 @@ export async function GET(
     );
   }
 
-  const memberId = userId ?? `guest-${guestId}`;
+  const memberId = userId ?? getGuestMemberIdFromRequest(request, roomId);
+  if (!memberId) {
+    return NextResponse.json({ error: "A valid guest session is required." }, { status: 401 });
+  }
   const kickResponse = await getRoomKickResponse(room.id, memberId);
   return kickResponse ?? NextResponse.json({ kicked: false });
 }

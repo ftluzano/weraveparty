@@ -5,7 +5,7 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 ## Setup
 
 1. Install Node.js 20 or newer and copy `.env.example` to `.env.local`.
-2. Fill in the Clerk, Turso, Hyperbeam, Pusher, and Resend credentials.
+2. Fill in the Clerk, Turso, Hyperbeam, Pusher, and Resend credentials, plus a separate `ROOM_ACCESS_SECRET` as described below.
 3. Install dependencies:
 
    ```sh
@@ -34,7 +34,9 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 
 `NEXT_PUBLIC_*` values are intentionally public client configuration. Keep all other provider secrets private and never commit `.env.local`.
 
-Public room links let anyone join without signing in. Private rooms require the room password before the browser, chat, reactions, or participant presence can be accessed. Private-room access is granted with a signed, HTTP-only cookie and expires after eight hours. The room host can email an invitation; for a private room, share the password separately.
+Public room links let anyone join without signing in. Private rooms require the room password before the browser, chat, reactions, or participant presence can be accessed. New private-room passwords must be 8–128 characters. Private-room access is granted with a signed, HTTP-only cookie and expires after eight hours; its signature uses a dedicated `ROOM_ACCESS_SECRET`, separate from Clerk credentials. Generate it with `openssl rand -base64 32` and store it only in your environment secret manager. The room host can email an invitation; for a private room, share the password separately.
+
+Guests receive a random, room-scoped HTTP-only session cookie. Chat, kicks, and Pusher presence derive a public member ID from that private cookie, so the session secret is never sent in message bodies or Pusher authorization parameters. Existing guests receive a new identity the next time they join.
 
 Nicknames are room-local. The People list shows active participants and identifies the host; the host can toggle their own browser control, grant or revoke control for individual viewers, and remove participants. Removed members are blocked from rejoining that room until it closes. Apply the updated database schema with `npm run db:push` before deploying. Pusher presence authorization is handled by `/api/pusher/auth`.
 
@@ -44,13 +46,15 @@ The room lobby shows live participant avatars and counts for public rooms and pr
 
 The room lobby shows the host's active browser tab title as "Now watching." Titles are detected automatically, may describe a non-movie page, and are visible only to viewers allowed to see that room.
 
-Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum four characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
+Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum eight characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
 
 Signed-in users can edit a unique account name and profile picture from Profile settings. Account names are limited to letters, numbers, and spaces and can be changed once every seven days. Room nicknames use the same character rule and can be changed twice in a rolling seven-day window. These limits are enforced by the API and database, not only by the UI.
 
 Signed-in users can request a self-attested Man or Woman verification badge from Profile settings. Set the server-only `ADMIN_CLERK_USER_ID` to the administrator's Clerk user ID (for example, `user_...`) in Vercel; the administrator can approve or reject pending requests there. Rejected users can reapply after 24 hours; approved badges appear beside names in chat and the participant list.
 
-Chat supports text and JPEG, PNG, WebP, or GIF image messages up to 5 MB each, inline replies, host-managed pinned messages, typing indicators, and six reactions. Original image bytes are stored as a base64-encoded string in Turso's `messages.image_data` TEXT column; image access is restricted to room members and base64 is not sent through Pusher. Enable client events in the Pusher app settings for typing indicators.
+Chat supports text and JPEG, PNG, WebP, or GIF image messages up to 5 MB each, with a 50 MB aggregate image-storage cap per room, inline replies, host-managed pinned messages, typing indicators, and six reactions. Image usage is reserved atomically per room. Original image bytes are stored as a base64-encoded string in Turso's `messages.image_data` TEXT column; image access is restricted to room members and base64 is not sent through Pusher. Enable client events in the Pusher app settings for typing indicators.
+
+Abuse controls use shared Turso-backed fixed-window counters: room unlock is limited to 10 attempts per IP and room every 15 minutes; invitations to 5 per signed-in user per hour; room creation to 3 per user and 10 per IP per hour; chat sends to 10 per member and 30 per IP per minute. Configure Turso and apply the schema before deploying these controls.
 
 Room capacity is two Hyperbeam sessions per configured API key, up to ten total with all five keys. Set `HYPERBEAM_API_KEY` through `HYPERBEAM_API_KEY_5` to keys from the separate Hyperbeam developer accounts; each room stores its key slot so cleanup uses the same account that created it. Keep each key assigned to its slot while rooms created with it are active. A capacity slot is reserved before Hyperbeam is called so simultaneous requests cannot exceed the configured limit. The lobby and room-creation check reconcile stale, empty rooms against Pusher presence; enable Pusher's `channel_vacated` webhook for immediate cleanup and point it to `https://weraveparty.me/api/pusher/webhook` (use your deployed app URL). The webhook signature is verified with the Pusher server credentials. The app checks live presence before deleting a room and calls Hyperbeam to delete the VM. Hyperbeam's configured five-minute offline timeout remains a fallback if VM deletion fails.
 
@@ -76,6 +80,7 @@ Add these values in **Vercel → Project → Settings → Environment Variables*
 ```text
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 CLERK_SECRET_KEY
+ROOM_ACCESS_SECRET
 ADMIN_CLERK_USER_ID
 TURSO_DATABASE_URL
 TURSO_AUTH_TOKEN
@@ -99,12 +104,13 @@ Use the same Pusher key and cluster in both the server (`PUSHER_KEY`, `PUSHER_CL
 
 If room creation reports `no such table: rooms`, the production Turso database has not been initialized. Put the production `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from Vercel in your local, git-ignored `.env.local`, then run `npm run db:push` from this project. The Drizzle config loads `.env.local` and applies the schema to that database; never commit or share the token.
 
-Run `npm run db:push` after deploying schema changes. The current schema adds `is_public`, `password_hash`, `hyperbeam_key_slot`, and `now_watching` columns to `rooms`. Until `now_watching` is applied, room loading and discovery continue without titles; title updates remain unavailable. The old nullable `cover_image_data` and `cover_image_mime_type` columns remain in the schema to preserve existing database data, but room covers are no longer used. It also adds `avatar_url`, `image_data`, `image_mime_type`, `reply_to_message_id`, and `is_pinned` columns to `messages`, and creates the `message_reactions`, `profiles`, `verification_requests`, `room_nicknames`, `nickname_change_limits`, `room_capacity_slots`, and `room_kicks` tables. If applying manually in the Turso SQL Console, run each statement only if that column/table does not already exist:
+Run `npm run db:push` after deploying schema changes. The current schema adds `is_public`, `password_hash`, `hyperbeam_key_slot`, `image_bytes_used`, and `now_watching` columns to `rooms`. Until `now_watching` is applied, room loading and discovery continue without titles; title updates remain unavailable. The old nullable `cover_image_data` and `cover_image_mime_type` columns remain in the schema to preserve existing database data, but room covers are no longer used. It also adds `avatar_url`, `image_data`, `image_mime_type`, `reply_to_message_id`, and `is_pinned` columns to `messages`, and creates the `message_reactions`, `profiles`, `verification_requests`, `room_nicknames`, `nickname_change_limits`, `api_rate_limits`, `room_capacity_slots`, and `room_kicks` tables. If applying manually in the Turso SQL Console, run each statement only if that column/table does not already exist:
 
 ```sql
 ALTER TABLE rooms ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE rooms ADD COLUMN password_hash TEXT;
 ALTER TABLE rooms ADD COLUMN hyperbeam_key_slot INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE rooms ADD COLUMN image_bytes_used INTEGER;
 ALTER TABLE rooms ADD COLUMN now_watching TEXT;
 ALTER TABLE rooms ADD COLUMN cover_image_data TEXT;
 ALTER TABLE rooms ADD COLUMN cover_image_mime_type TEXT;
@@ -155,6 +161,12 @@ CREATE TABLE IF NOT EXISTS nickname_change_limits (
   user_id TEXT PRIMARY KEY,
   window_started_at INTEGER NOT NULL,
   changes_count INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_rate_limits (
+  key TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  request_count INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS room_capacity_slots (

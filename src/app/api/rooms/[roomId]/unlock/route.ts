@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { rooms } from "@/db/schema";
+import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
 import {
   createRoomAccessCookieValue,
   getRoomAccessCookieName,
@@ -20,6 +21,16 @@ export async function POST(
     return NextResponse.json({ error: "Room not found." }, { status: 404 });
   }
 
+  const rateLimitResponse = await enforceApiRateLimits(request, [
+    {
+      action: "room-unlock-ip-room",
+      identity: `${getClientIp(request)}:${roomId}`,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    },
+  ]);
+  if (rateLimitResponse) return rateLimitResponse;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -29,11 +40,11 @@ export async function POST(
   if (
     !isRecord(body) ||
     typeof body.password !== "string" ||
-    body.password.length < 4 ||
+    body.password.length < 1 ||
     body.password.length > 128
   ) {
     return NextResponse.json(
-      { error: "Room passwords must be between 4 and 128 characters." },
+      { error: "Room passwords must be between 1 and 128 characters." },
       { status: 400 },
     );
   }

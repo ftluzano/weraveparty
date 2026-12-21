@@ -305,6 +305,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
         const client = await HyperbeamBrowser(container, room.embedUrl, {
           ...(room.adminToken ? { adminToken: room.adminToken } : {}),
           delegateKeyboard: false,
+          volume: 0,
           videoTrackCb: (track) => {
             if (!disposed) attachPictureInPictureTrack("video", track);
           },
@@ -416,6 +417,17 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     room.embedUrl,
     room.id,
   ]);
+
+  useEffect(() => {
+    if (connectionState !== "connecting" && connectionState !== "reconnecting") return;
+
+    const timeoutId = window.setTimeout(() => {
+      setBrowserError("The browser is taking too long to connect. Check your connection and retry.");
+      setConnectionState("failed");
+    }, 30_000);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [connectionAttempt, connectionState]);
 
   function enableSharedAudioFromGesture() {
     const video = pictureInPictureVideoRef.current;
@@ -843,6 +855,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
               ref={pictureInPictureVideoRef}
               autoPlay
               playsInline
+              muted
               aria-hidden="true"
               className={`pointer-events-none absolute inset-0 z-[1] h-full w-full bg-black object-contain ${
                 hasPictureInPictureVideo ? "opacity-100" : "opacity-0"

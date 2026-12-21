@@ -149,11 +149,6 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
-function getImageUrl(imageUrl: string, guestId: string): string {
-  const separator = imageUrl.includes("?") ? "&" : "?";
-  return `${imageUrl}${separator}guestId=${encodeURIComponent(guestId)}`;
-}
-
 function formatTime(value: string): string {
   return new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -161,13 +156,11 @@ function formatTime(value: string): string {
 export function ChatPanel({
   roomId,
   username,
-  guestId,
   isHost,
   onNowWatchingChange,
 }: {
   roomId: string;
   username: string;
-  guestId: string;
   isHost: boolean;
   onNowWatchingChange: (title: string | null) => void;
 }) {
@@ -199,8 +192,6 @@ export function ChatPanel({
   usernameRef.current = username;
 
   useEffect(() => {
-    if (!guestId) return;
-
     let cancelled = false;
     const typingTimeouts = typingTimeoutsRef.current;
     const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
@@ -217,7 +208,7 @@ export function ChatPanel({
       channelAuthorization: {
         endpoint: "/api/pusher/auth",
         transport: "ajax",
-        paramsProvider: () => ({ roomId, guestId, name: usernameRef.current }),
+        paramsProvider: () => ({ roomId, name: usernameRef.current }),
       },
     });
     const channelName = `private-room-${roomId}`;
@@ -335,7 +326,7 @@ export function ChatPanel({
 
     async function loadHistory() {
       try {
-        const query = new URLSearchParams({ roomId, guestId });
+        const query = new URLSearchParams({ roomId });
         const response = await fetch(`/api/chat?${query.toString()}`);
         const payload: unknown = await readJsonResponse(response);
         if (!response.ok || !isRecord(payload) || !Array.isArray(payload.messages)) {
@@ -373,7 +364,7 @@ export function ChatPanel({
       pusher.unsubscribe(channelName);
       pusher.disconnect();
     };
-  }, [guestId, onNowWatchingChange, roomId]);
+  }, [onNowWatchingChange, roomId]);
 
   useEffect(() => {
     if (messages.length > messageCountRef.current && shouldAutoScrollRef.current) {
@@ -464,7 +455,6 @@ export function ChatPanel({
       const formData = new FormData();
       formData.set("roomId", roomId);
       formData.set("username", username);
-      formData.set("guestId", guestId);
       formData.set("content", content);
       if (replyTarget) formData.set("replyToMessageId", replyTarget.id);
       if (selectedImage) formData.set("image", selectedImage);
@@ -529,7 +519,7 @@ export function ChatPanel({
       const response = await fetch("/api/chat/reactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roomId, messageId, emoji, guestId }),
+        body: JSON.stringify({ roomId, messageId, emoji }),
       });
       const payload = await readJsonResponse(response);
       if (
@@ -639,7 +629,7 @@ export function ChatPanel({
           </div>
         )}
         {messages.map((message) => {
-          const imageUrl = message.imageUrl ? getImageUrl(message.imageUrl, guestId) : "";
+          const imageUrl = message.imageUrl ?? "";
           return (
           <article
             key={message.id}

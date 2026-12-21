@@ -6,13 +6,17 @@ import { getDb } from "@/db";
 import { messageReactions, messages, profiles, roomNicknames, rooms } from "@/db/schema";
 import { getPublicBadgeType, getPublicBadgeTypes } from "@/lib/user-badge-data";
 import { getPusher } from "@/lib/pusher";
+import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
 import { getRoomKickResponse } from "@/lib/room-kicks";
+import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
+import {
+  MAX_ROOM_IMAGE_BYTES,
+  releaseRoomImageBytes,
+  reserveRoomImageBytes,
+} from "@/lib/room-image-storage";
 import { getImageMimeType } from "@/lib/image-validation";
 import { getDisplayName, isRecord, isValidRoomId } from "@/lib/validation";
-
-const isValidGuestId = (value: string | null): value is string =>
-  value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 
 const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
 const allowedImageMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
@@ -25,11 +29,6 @@ export async function GET(request: Request) {
   }
 
   const { userId } = await auth();
-  const guestId = searchParams.get("guestId");
-  const currentUserId = userId ?? (isValidGuestId(guestId) ? `guest-${guestId}` : null);
-  if (!currentUserId) {
-    return NextResponse.json({ error: "A guest identity is required to load chat." }, { status: 400 });
-  }
   const db = getDb();
   const [room] = await db
     .select({
@@ -51,6 +50,15 @@ export async function GET(request: Request) {
       { status: 423 },
     );
   }
+  const currentUserId = userId ?? getGuestMemberIdFromRequest(request, roomId);
+  if (!currentUserId) {
+    return NextResponse.json({ error: "A valid guest session is required to load chat." }, { status: 401 });
+  }
+  const rateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "chat-read-member", identity: currentUserId, limit: 120, windowMs: 60 * 1000 },
+    { action: "chat-read-ip", identity: getClientIp(request), limit: 240, windowMs: 60 * 1000 },
+  ]);
+  if (rateLimitResponse) return rateLimitResponse;
   if (currentUserId) {
     const kickResponse = await getRoomKickResponse(room.id, currentUserId);
     if (kickResponse) return kickResponse;
@@ -164,6 +172,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const ipRateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "chat-message-ip", identity: getClientIp(request), limit: 30, windowMs: 60 * 1000 },
+  ]);
+  if (ipRateLimitResponse) return ipRateLimitResponse;
+
   let body: unknown;
   let imageFile: File | null = null;
   try {
@@ -178,7 +191,6 @@ export async function POST(request: Request) {
       body = {
         roomId: formData.get("roomId"),
         username: formData.get("username"),
-        guestId: formData.get("guestId"),
         content: formData.get("content"),
         replyToMessageId: formData.get("replyToMessageId"),
       };
@@ -242,16 +254,19 @@ export async function POST(request: Request) {
     imageData = Buffer.from(bytes).toString("base64");
     imageMimeType = detectedMimeType;
   }
-
   const { userId } = await auth();
   const requestedName = getDisplayName(body.username);
-  const guestId = typeof body.guestId === "string" && isValidGuestId(body.guestId)
-    ? body.guestId
-    : null;
-  if (!userId && (!requestedName || !guestId)) {
-    return NextResponse.json({ error: "Guests must provide a display name and guest identity." }, { status: 400 });
+  if (!userId && !requestedName) {
+    return NextResponse.json({ error: "Guests must provide a display name." }, { status: 400 });
   }
-  const memberId = userId ?? `guest-${guestId}`;
+  const memberId = userId ?? getGuestMemberIdFromRequest(request, body.roomId);
+  if (!memberId) {
+    return NextResponse.json({ error: "A valid guest session is required." }, { status: 401 });
+  }
+  const rateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "chat-message-member", identity: memberId, limit: 10, windowMs: 60 * 1000 },
+  ]);
+  if (rateLimitResponse) return rateLimitResponse;
 
   const db = getDb();
   const [room] = await db
@@ -344,9 +359,41 @@ export async function POST(request: Request) {
     createdAt,
   };
 
+  let reservedImageBytes = false;
+  if (imageFile) {
+    try {
+      reservedImageBytes = await reserveRoomImageBytes(room.id, imageFile.size);
+    } catch (error) {
+      console.error("Could not reserve room image storage.", {
+        roomId: room.id,
+        errorType: error instanceof Error ? error.name : "UnknownError",
+      });
+      return NextResponse.json(
+        { error: "Could not check room image storage. Please try again." },
+        { status: 503 },
+      );
+    }
+    if (!reservedImageBytes) {
+      return NextResponse.json(
+        { error: `This room has reached its ${MAX_ROOM_IMAGE_BYTES / (1024 * 1024)} MB chat image storage limit.` },
+        { status: 413 },
+      );
+    }
+  }
+
   try {
     await db.insert(messages).values(message);
   } catch (error) {
+    if (reservedImageBytes && imageFile) {
+      try {
+        await releaseRoomImageBytes(room.id, imageFile.size);
+      } catch (releaseError) {
+        console.error("Could not release room image storage after a failed message insert.", {
+          roomId: room.id,
+          errorType: releaseError instanceof Error ? releaseError.name : "UnknownError",
+        });
+      }
+    }
     console.error("Could not save a chat message to Turso.", {
       errorType: error instanceof Error ? error.name : "UnknownError",
     });

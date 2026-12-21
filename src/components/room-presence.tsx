@@ -49,7 +49,6 @@ function readMember(value: unknown): RoomMember | null {
 
 export function RoomPresence({
   roomId,
-  guestId,
   memberId,
   name,
   browserUserId,
@@ -58,7 +57,6 @@ export function RoomPresence({
   onKicked,
 }: {
   roomId: string;
-  guestId: string;
   memberId: string;
   name: string;
   browserUserId: string;
@@ -87,7 +85,6 @@ export function RoomPresence({
         transport: "ajax",
         paramsProvider: () => ({
           roomId,
-          guestId,
           name: nameRef.current,
           browserUserId,
         }),
@@ -105,9 +102,8 @@ export function RoomPresence({
     }
 
     async function checkKickStatus() {
-      const query = new URLSearchParams({ guestId });
       const response = await fetch(
-        `/api/rooms/${encodeURIComponent(roomId)}/kick?${query.toString()}`,
+        `/api/rooms/${encodeURIComponent(roomId)}/kick`,
         { cache: "no-store" },
       );
       const payload: unknown = await response.json().catch(() => null);
@@ -212,7 +208,7 @@ export function RoomPresence({
       pusher.unsubscribe(`presence-room-${roomId}`);
       pusher.disconnect();
     };
-  }, [browserUserId, guestId, onError, onKicked, onMembersChange, roomId]);
+  }, [browserUserId, onError, onKicked, onMembersChange, roomId]);
 
   return null;
 }

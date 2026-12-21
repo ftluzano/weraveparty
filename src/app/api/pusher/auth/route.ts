@@ -5,7 +5,9 @@ import { getDb } from "@/db";
 import { profiles, roomNicknames, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { getRoomKickResponse } from "@/lib/room-kicks";
+import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
 import { getPublicBadgeType } from "@/lib/user-badge-data";
 import { getSafeProfileName, isValidRoomId } from "@/lib/validation";
 
@@ -45,6 +47,11 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ error: "Invalid room presence details." }, { status: 400 });
   }
+  const rateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "pusher-auth-ip", identity: getClientIp(request), limit: 60, windowMs: 60 * 1000 },
+  ]);
+  if (rateLimitResponse) return rateLimitResponse;
+
   const presenceChannel = channelName === `presence-room-${roomId}`;
   const chatChannel = channelName === `private-room-${roomId}`;
   if (!presenceChannel && !chatChannel) {
@@ -73,13 +80,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A valid lobby observer identity is required." }, { status: 400 });
   } else if (userId) {
     memberId = userId;
-  } else if (
-    typeof guestId === "string" &&
-    /^[A-Za-z0-9_-]{16,64}$/.test(guestId)
-  ) {
-    memberId = `guest-${guestId}`;
   } else {
-    return NextResponse.json({ error: "A guest identity is required." }, { status: 400 });
+    const guestMemberId = getGuestMemberIdFromRequest(request, roomId);
+    if (!guestMemberId) {
+      return NextResponse.json({ error: "A valid guest session is required." }, { status: 401 });
+    }
+    memberId = guestMemberId;
   }
 
   const db = getDb();

@@ -3,13 +3,12 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { messages, rooms } from "@/db/schema";
+import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
+import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
 import { getRoomKickResponse } from "@/lib/room-kicks";
 
 const allowedImageMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const isValidGuestId = (value: string | null): value is string =>
-  value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
-
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ messageId: string }> },
@@ -18,6 +17,11 @@ export async function GET(
   if (!/^[0-9a-f-]{36}$/i.test(messageId)) {
     return new NextResponse("Image not found.", { status: 404 });
   }
+
+  const ipRateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "chat-image-ip", identity: getClientIp(request), limit: 240, windowMs: 60 * 1000 },
+  ]);
+  if (ipRateLimitResponse) return ipRateLimitResponse;
 
   const db = getDb();
   const [message] = await db
@@ -57,11 +61,14 @@ export async function GET(
   if (!hasRoomAccess(request, room, userId)) {
     return new NextResponse("Room password required.", { status: 403 });
   }
-  const guestId = new URL(request.url).searchParams.get("guestId");
-  const memberId = userId ?? (isValidGuestId(guestId) ? `guest-${guestId}` : null);
+  const memberId = userId ?? getGuestMemberIdFromRequest(request, room.id);
   if (!memberId) {
-    return new NextResponse("A guest identity is required.", { status: 400 });
+    return new NextResponse("A valid guest session is required.", { status: 401 });
   }
+  const rateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "chat-image-member", identity: memberId, limit: 120, windowMs: 60 * 1000 },
+  ]);
+  if (rateLimitResponse) return rateLimitResponse;
   const kickResponse = await getRoomKickResponse(room.id, memberId);
   if (kickResponse) {
     return new NextResponse("You have been removed from this room by the host.", { status: 403 });

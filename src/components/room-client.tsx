@@ -63,7 +63,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [nowWatching, setNowWatching] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("Guest");
   const [nicknameDraft, setNicknameDraft] = useState("");
-  const [guestId, setGuestId] = useState("");
+  const [memberId, setMemberId] = useState("");
   const [nicknameLoaded, setNicknameLoaded] = useState(false);
   const [nicknameError, setNicknameError] = useState("");
   const [isSavingNickname, setIsSavingNickname] = useState(false);
@@ -117,26 +117,56 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }, [isLoaded, suggestedDisplayName, user?.id]);
 
   useEffect(() => {
-    const storageKey = `weraveparty_guest_${roomId}`;
-    const savedId = window.localStorage.getItem(storageKey);
-    if (savedId && /^[A-Za-z0-9_-]{16,64}$/.test(savedId)) {
-      setGuestId(savedId);
+    if (!isLoaded) return;
+    if (user?.id) {
+      setMemberId(user.id);
       return;
     }
-    const newId = crypto.randomUUID();
-    window.localStorage.setItem(storageKey, newId);
-    setGuestId(newId);
-  }, [roomId]);
+    let cancelled = false;
+    setMemberId("");
+    window.localStorage.removeItem(`weraveparty_guest_${roomId}`);
+
+    async function createGuestSession() {
+      try {
+        const response = await fetch(
+          `/api/rooms/${encodeURIComponent(roomId)}/guest-session`,
+          { method: "POST", cache: "no-store" },
+        );
+        const payload: unknown = await readJsonResponse(response);
+        if (
+          !response.ok ||
+          !isRecord(payload) ||
+          typeof payload.memberId !== "string"
+        ) {
+          throw new Error(
+            isRecord(payload) && typeof payload.error === "string"
+              ? payload.error
+              : "Could not create a guest session.",
+          );
+        }
+        if (!cancelled) setMemberId(payload.memberId);
+      } catch (reason) {
+        if (!cancelled) {
+          setError(reason instanceof Error ? reason.message : "Could not create a guest session.");
+          setIsLoading(false);
+        }
+      }
+    }
+
+    void createGuestSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, roomId, user?.id]);
 
   useEffect(() => {
-    if (!identityReady || !guestId) return;
+    if (!identityReady || !memberId) return;
     let cancelled = false;
 
     async function loadRoom() {
       try {
-        const query = new URLSearchParams({ guestId });
         const response = await fetch(
-          `/api/rooms/${encodeURIComponent(roomId)}?${query.toString()}`,
+          `/api/rooms/${encodeURIComponent(roomId)}`,
           { cache: "no-store" },
         );
         const payload: unknown = await readJsonResponse(response);
@@ -202,16 +232,13 @@ export function RoomClient({ roomId }: { roomId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [guestId, identityReady, roomId]);
+  }, [identityReady, memberId, roomId]);
 
   useEffect(() => {
-    if (!identityReady || !room || !guestId) return;
+    if (!identityReady || !room || !memberId) return;
     let cancelled = false;
     setNicknameLoaded(false);
-    const query = new URLSearchParams({
-      guestId,
-      name: displayName,
-    });
+    const query = new URLSearchParams({ name: displayName });
 
     void fetch(`/api/rooms/${encodeURIComponent(room.id)}/nickname?${query.toString()}`, { cache: "no-store" })
       .then(async (response) => {
@@ -249,7 +276,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [displayName, guestId, identityReady, room]);
+  }, [displayName, identityReady, memberId, room]);
 
   useEffect(() => {
     if (!room) return;
@@ -264,7 +291,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }, [room, roomId]);
 
   const isHost = Boolean(room?.adminToken);
-  const currentMemberId = user?.id ?? (guestId ? `guest-${guestId}` : "");
+  const currentMemberId = user?.id ?? memberId;
   const currentMember = useMemo(
     () => members.find((member) => member.id === currentMemberId),
     [currentMemberId, members],
@@ -285,7 +312,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
       const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/nickname`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ guestId, name: nextName }),
+        body: JSON.stringify({ name: nextName }),
       });
       const payload: unknown = await readJsonResponse(response);
       if (!response.ok || !isRecord(payload) || typeof payload.name !== "string") {
@@ -520,10 +547,9 @@ export function RoomClient({ roomId }: { roomId: string }) {
   return (
     <main className="room-holiday-backdrop relative isolate flex min-h-screen flex-col overflow-hidden text-white">
       <div aria-hidden="true" className="winter-snow" />
-      {browserUserId && guestId && nicknameLoaded && (
+      {browserUserId && memberId && nicknameLoaded && (
         <RoomPresence
           roomId={room.id}
-          guestId={guestId}
           memberId={currentMemberId}
           name={displayName.trim() || "Guest"}
           browserUserId={browserUserId}
@@ -741,7 +767,6 @@ export function RoomClient({ roomId }: { roomId: string }) {
             <ChatPanel
               roomId={room.id}
               username={displayName.trim() || "Guest"}
-              guestId={guestId}
               isHost={isHost}
               onNowWatchingChange={setNowWatching}
             />

@@ -4,6 +4,7 @@ import { Resend } from "resend";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { rooms } from "@/db/schema";
+import { enforceApiRateLimits } from "@/lib/rate-limit";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
 function escapeHtml(value: string): string {
@@ -27,6 +28,11 @@ export async function POST(
   if (!userId) {
     return NextResponse.json({ error: "Sign in as the room host to email an invitation." }, { status: 401 });
   }
+
+  const rateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "room-invite-user", identity: userId, limit: 5, windowMs: 60 * 60 * 1000 },
+  ]);
+  if (rateLimitResponse) return rateLimitResponse;
 
   const { roomId } = await params;
   if (!isValidRoomId(roomId)) {

@@ -10,6 +10,7 @@ export const rooms = sqliteTable("rooms", {
   hyperbeamEmbedUrl: text("hyperbeam_embed_url").notNull(),
   hyperbeamAdminToken: text("hyperbeam_admin_token").notNull(),
   hyperbeamKeySlot: integer("hyperbeam_key_slot").notNull().default(1),
+  imageBytesUsed: integer("image_bytes_used"),
   nowWatching: text("now_watching"),
   coverImageData: text("cover_image_data"),
   coverImageMimeType: text("cover_image_mime_type"),
@@ -111,6 +112,12 @@ export const nicknameChangeLimits = sqliteTable("nickname_change_limits", {
   userId: text("user_id").primaryKey(),
   windowStartedAt: integer("window_started_at", { mode: "timestamp" }).notNull(),
   changesCount: integer("changes_count").notNull(),
+});
+
+export const apiRateLimits = sqliteTable("api_rate_limits", {
+  key: text("key").primaryKey(),
+  windowStartedAt: integer("window_started_at", { mode: "timestamp" }).notNull(),
+  requestCount: integer("request_count").notNull(),
 });
 
 export const roomCapacitySlots = sqliteTable(

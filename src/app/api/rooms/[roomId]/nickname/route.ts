@@ -10,14 +10,12 @@ import {
   rooms,
 } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
+import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
 import { getRoomKickResponse } from "@/lib/room-kicks";
 import { getSafeProfileName, isRecord, isValidRoomId, normalizeDisplayName } from "@/lib/validation";
 
 const NICKNAME_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const isValidGuestId = (value: unknown): value is string =>
-  typeof value === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(value);
-
 function isUniqueConstraintError(error: unknown): boolean {
   let current = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
@@ -30,12 +28,8 @@ function isUniqueConstraintError(error: unknown): boolean {
 async function getRoomAndIdentity(
   request: Request,
   roomId: string,
-  guestId: unknown,
 ) {
   const { userId } = await auth();
-  if (!userId && !isValidGuestId(guestId)) {
-    return { response: NextResponse.json({ error: "A guest identity is required." }, { status: 400 }) };
-  }
 
   const db = getDb();
   const [room] = await db
@@ -60,7 +54,12 @@ async function getRoomAndIdentity(
     };
   }
 
-  const memberId = userId ?? `guest-${guestId}`;
+  const memberId = userId ?? getGuestMemberIdFromRequest(request, roomId);
+  if (!memberId) {
+    return {
+      response: NextResponse.json({ error: "A valid guest session is required." }, { status: 401 }),
+    };
+  }
   const kickResponse = await getRoomKickResponse(room.id, memberId);
   if (kickResponse) return { response: kickResponse };
 
@@ -191,11 +190,7 @@ export async function GET(
   const { roomId } = await params;
   if (!isValidRoomId(roomId)) return NextResponse.json({ error: "Room not found." }, { status: 404 });
 
-  const result = await getRoomAndIdentity(
-    request,
-    roomId,
-    new URL(request.url).searchParams.get("guestId"),
-  );
+  const result = await getRoomAndIdentity(request, roomId);
   if ("response" in result) return result.response;
 
   try {
@@ -240,7 +235,7 @@ export async function PATCH(
     return NextResponse.json({ error: "A valid nickname is required." }, { status: 400 });
   }
 
-  const result = await getRoomAndIdentity(request, roomId, body.guestId);
+  const result = await getRoomAndIdentity(request, roomId);
   if ("response" in result) return result.response;
 
   const name = getSafeProfileName(body.name);

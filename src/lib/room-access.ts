@@ -10,9 +10,9 @@ type RoomAccessData = {
 };
 
 function getSigningSecret(): string {
-  const secret = process.env.CLERK_SECRET_KEY;
-  if (!secret) {
-    throw new Error("CLERK_SECRET_KEY is required to sign private room access.");
+  const secret = process.env.ROOM_ACCESS_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("ROOM_ACCESS_SECRET must contain at least 32 characters.");
   }
   return secret;
 }

@@ -4,7 +4,9 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { messageReactions, messages, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
+import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
+import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
 import { getRoomKickResponse } from "@/lib/room-kicks";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
@@ -13,10 +15,6 @@ type ReactionEmoji = (typeof reactionOptions)[number];
 
 function isReactionEmoji(value: unknown): value is ReactionEmoji {
   return typeof value === "string" && reactionOptions.some((emoji) => emoji === value);
-}
-
-function isValidGuestId(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 }
 
 export async function POST(request: Request) {
@@ -39,10 +37,15 @@ export async function POST(request: Request) {
   }
 
   const { userId } = await auth();
-  const memberId = userId ?? (isValidGuestId(body.guestId) ? `guest-${body.guestId}` : null);
+  const memberId = userId ?? getGuestMemberIdFromRequest(request, body.roomId);
   if (!memberId) {
-    return NextResponse.json({ error: "A guest identity is required to react." }, { status: 400 });
+    return NextResponse.json({ error: "A valid guest session is required to react." }, { status: 401 });
   }
+  const rateLimitResponse = await enforceApiRateLimits(request, [
+    { action: "chat-reaction-member", identity: memberId, limit: 30, windowMs: 60 * 1000 },
+    { action: "chat-reaction-ip", identity: getClientIp(request), limit: 60, windowMs: 60 * 1000 },
+  ]);
+  if (rateLimitResponse) return rateLimitResponse;
 
   const db = getDb();
   const [room] = await db
