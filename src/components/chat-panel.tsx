@@ -1,9 +1,11 @@
 "use client";
 
-import Pusher from "pusher-js";
+import Pusher, { type Channel } from "pusher-js";
 import {
   ImagePlus,
   LoaderCircle,
+  MessageSquareReply,
+  Pin,
   Send,
   SmilePlus,
   Snowflake,
@@ -31,6 +33,13 @@ type ReactionCount = {
   count: number;
 };
 
+type ReplyPreview = {
+  id: string;
+  username: string;
+  content: string;
+  hasImage: boolean;
+};
+
 type ChatMessage = {
   id: string;
   userId: string;
@@ -43,6 +52,8 @@ type ChatMessage = {
   isMine: boolean;
   reactions: ReactionCount[];
   myReaction: ReactionEmoji | null;
+  replyTo: ReplyPreview | null;
+  isPinned: boolean;
 };
 
 function isReactionEmoji(value: unknown): value is ReactionEmoji {
@@ -64,6 +75,24 @@ function readReactionCounts(value: unknown): ReactionCount[] {
     }
     return [{ emoji: reaction.emoji, count: reaction.count }];
   });
+}
+
+function readReplyPreview(value: unknown): ReplyPreview | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.username !== "string" ||
+    typeof value.content !== "string" ||
+    typeof value.hasImage !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    id: value.id,
+    username: value.username,
+    content: value.content,
+    hasImage: value.hasImage,
+  };
 }
 
 function readChatMessage(value: unknown): ChatMessage | null {
@@ -93,6 +122,8 @@ function readChatMessage(value: unknown): ChatMessage | null {
     isMine: typeof value.isMine === "boolean" ? value.isMine : false,
     reactions: readReactionCounts(value.reactions),
     myReaction: isReactionEmoji(value.myReaction) ? value.myReaction : null,
+    replyTo: readReplyPreview(value.replyTo),
+    isPinned: value.isPinned === true,
   };
 }
 
@@ -118,6 +149,11 @@ async function readJsonResponse(response: Response): Promise<unknown> {
   }
 }
 
+function getImageUrl(imageUrl: string, guestId: string): string {
+  const separator = imageUrl.includes("?") ? "&" : "?";
+  return `${imageUrl}${separator}guestId=${encodeURIComponent(guestId)}`;
+}
+
 function formatTime(value: string): string {
   return new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -126,25 +162,34 @@ export function ChatPanel({
   roomId,
   username,
   guestId,
+  isHost,
 }: {
   roomId: string;
   username: string;
   guestId: string;
+  isHost: boolean;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [viewingImageUrl, setViewingImageUrl] = useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
+  const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [reactingMessageId, setReactingMessageId] = useState("");
+  const [pinningMessageId, setPinningMessageId] = useState("");
   const [activeReactionMessageId, setActiveReactionMessageId] = useState("");
   const [error, setError] = useState("");
   const messageListRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const messageInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const holdTimerRef = useRef<number | null>(null);
+  const typingChannelRef = useRef<Channel | null>(null);
+  const typingTimeoutsRef = useRef(new Map<string, number>());
+  const lastTypingSentAtRef = useRef(0);
   const messageCountRef = useRef(0);
   const shouldAutoScrollRef = useRef(true);
 
@@ -152,6 +197,7 @@ export function ChatPanel({
     if (!guestId) return;
 
     let cancelled = false;
+    const typingTimeouts = typingTimeoutsRef.current;
     const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
     const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
 
@@ -171,6 +217,7 @@ export function ChatPanel({
     });
     const channelName = `private-room-${roomId}`;
     const channel = pusher.subscribe(channelName);
+    typingChannelRef.current = channel;
     channel.bind("new-message", (incoming: unknown) => {
       const message = readChatMessage(incoming);
       if (message) setMessages((current) => mergeMessage(current, message));
@@ -190,6 +237,39 @@ export function ChatPanel({
           message.id === incoming.messageId ? { ...message, reactions } : message,
         ),
       );
+    });
+    channel.bind("message-pin-updated", (incoming: unknown) => {
+      if (
+        !isRecord(incoming) ||
+        typeof incoming.messageId !== "string" ||
+        typeof incoming.pinned !== "boolean"
+      ) {
+        return;
+      }
+      const { messageId, pinned } = incoming;
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId
+            ? { ...message, isPinned: pinned }
+            : message,
+        ),
+      );
+    });
+    channel.bind("client-typing", (incoming: unknown) => {
+      if (!isRecord(incoming) || typeof incoming.username !== "string") return;
+      const typingUsername = incoming.username.trim().slice(0, 40);
+      if (!typingUsername || typingUsername === username) return;
+
+      const previousTimeout = typingTimeouts.get(typingUsername);
+      if (previousTimeout !== undefined) window.clearTimeout(previousTimeout);
+      setTypingUsers((current) =>
+        current.includes(typingUsername) ? current : [...current, typingUsername],
+      );
+      const timeout = window.setTimeout(() => {
+        typingTimeouts.delete(typingUsername);
+        setTypingUsers((current) => current.filter((name) => name !== typingUsername));
+      }, 3500);
+      typingTimeouts.set(typingUsername, timeout);
     });
     const updateMessageProfile = (incoming: unknown) => {
       if (
@@ -269,6 +349,9 @@ export function ChatPanel({
     void loadHistory();
     return () => {
       cancelled = true;
+      typingChannelRef.current = null;
+      for (const timeout of typingTimeouts.values()) window.clearTimeout(timeout);
+      typingTimeouts.clear();
       channel.unbind_all();
       pusher.unsubscribe(channelName);
       pusher.disconnect();
@@ -333,6 +416,26 @@ export function ChatPanel({
       list.scrollHeight - list.scrollTop - list.clientHeight < 120;
   }
 
+  function updateDraft(value: string) {
+    setDraft(value);
+    if (!value.trim() || Date.now() - lastTypingSentAtRef.current < 1500) return;
+    if (typingChannelRef.current?.trigger("client-typing", { username })) {
+      lastTypingSentAtRef.current = Date.now();
+    }
+  }
+
+  function replyToMessage(message: ChatMessage) {
+    setReplyTarget(message);
+    window.requestAnimationFrame(() => messageInputRef.current?.focus());
+  }
+
+  function scrollToMessage(messageId: string) {
+    document.getElementById(`chat-message-${messageId}`)?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }
+
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
@@ -346,6 +449,7 @@ export function ChatPanel({
       formData.set("username", username);
       formData.set("guestId", guestId);
       formData.set("content", content);
+      if (replyTarget) formData.set("replyToMessageId", replyTarget.id);
       if (selectedImage) formData.set("image", selectedImage);
 
       const response = await fetch("/api/chat", {
@@ -363,6 +467,7 @@ export function ChatPanel({
       const sentMessage = readChatMessage(payload.message);
       if (sentMessage) setMessages((current) => mergeMessage(current, sentMessage));
       setDraft("");
+      setReplyTarget(null);
       setSelectedImage(null);
       setImagePreviewUrl(null);
     } catch (reason) {
@@ -376,8 +481,8 @@ export function ChatPanel({
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setError("Images must be 2 MB or smaller.");
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Images must be 5 MB or smaller.");
       return;
     }
     if (file.type && !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
@@ -434,6 +539,44 @@ export function ChatPanel({
     }
   }
 
+  async function togglePin(message: ChatMessage) {
+    if (!isHost || pinningMessageId) return;
+
+    const pinned = !message.isPinned;
+    setPinningMessageId(message.id);
+    setError("");
+    try {
+      const response = await fetch("/api/chat/pins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roomId, messageId: message.id, pinned }),
+      });
+      const payload = await readJsonResponse(response);
+      if (
+        !response.ok ||
+        !isRecord(payload) ||
+        payload.messageId !== message.id ||
+        payload.pinned !== pinned
+      ) {
+        const messageText = isRecord(payload) && typeof payload.error === "string"
+          ? payload.error
+          : "Could not update the pinned message.";
+        throw new Error(messageText);
+      }
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id ? { ...item, isPinned: pinned } : item,
+        ),
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update the pinned message.");
+    } finally {
+      setPinningMessageId("");
+    }
+  }
+
+  const pinnedMessages = messages.filter((message) => message.isPinned);
+
   return (
     <div className="relative flex h-full min-h-[340px] flex-col">
       <div
@@ -441,6 +584,25 @@ export function ChatPanel({
         onScroll={handleMessageListScroll}
         className="relative z-10 flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-4"
       >
+        {pinnedMessages.length > 0 && (
+          <div className="sticky top-0 z-20 -mx-1 flex max-w-full items-center gap-2 overflow-x-auto rounded-xl border border-amber-100/15 bg-[#111713]/95 p-2 shadow-lg backdrop-blur">
+            <Pin size={14} className="shrink-0 text-amber-200" />
+            <div className="flex min-w-0 items-center gap-2">
+              {pinnedMessages.map((message) => (
+                <button
+                  key={message.id}
+                  type="button"
+                  onClick={() => scrollToMessage(message.id)}
+                  className="max-w-48 shrink-0 rounded-lg bg-white/[.05] px-2.5 py-1.5 text-left text-[10px] text-zinc-300 transition hover:bg-white/10"
+                  title={`Pinned by host: ${message.username}`}
+                >
+                  <span className="mr-1 font-semibold text-amber-100">{message.username}</span>
+                  <span className="truncate">{message.content || (message.imageUrl ? "Photo" : "Message")}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {isLoading && messages.length === 0 && (
           <div className="flex flex-1 items-center justify-center gap-2 text-xs text-zinc-400">
             <LoaderCircle size={15} className="animate-spin text-amber-100" />
@@ -456,9 +618,12 @@ export function ChatPanel({
             <p className="mt-1 text-[11px] text-zinc-500">Share a favorite moment with the room.</p>
           </div>
         )}
-        {messages.map((message) => (
+        {messages.map((message) => {
+          const imageUrl = message.imageUrl ? getImageUrl(message.imageUrl, guestId) : "";
+          return (
           <article
             key={message.id}
+            id={`chat-message-${message.id}`}
             className={`group relative flex shrink-0 flex-col px-1 py-1 ${message.isMine ? "items-end" : "items-start"}`}
           >
             {activeReactionMessageId === message.id && (
@@ -549,15 +714,31 @@ export function ChatPanel({
                       : "rounded-bl-md border border-white/70 bg-[#f0eff4] text-[#25232b]"
                   }`}
                 >
+                  {message.replyTo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (message.replyTo) scrollToMessage(message.replyTo.id);
+                      }}
+                      className="mb-2 block w-full rounded-lg border-l-2 border-current/30 bg-black/[.06] px-2.5 py-1.5 text-left"
+                    >
+                      <span className="block truncate text-[10px] font-semibold opacity-75">
+                        {message.replyTo.username}
+                      </span>
+                      <span className="block truncate text-xs opacity-70">
+                        {message.replyTo.content || (message.replyTo.hasImage ? "Photo" : "Message")}
+                      </span>
+                    </button>
+                  )}
                   {message.imageUrl && (
                     <button
                       type="button"
-                      onClick={() => setViewingImageUrl(message.imageUrl)}
+                      onClick={() => setViewingImageUrl(imageUrl)}
                       aria-label={`View ${message.username}'s image at full size`}
                       className="mb-1 block max-w-full overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
                       <Image
-                        src={message.imageUrl}
+                        src={imageUrl}
                         alt={`Image shared by ${message.username}`}
                         width={640}
                         height={480}
@@ -572,17 +753,44 @@ export function ChatPanel({
                   </time>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => openReactionPicker(message.id)}
-                aria-label={`Add a reaction to ${message.username}'s message`}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-              >
-                <SmilePlus size={14} />
-              </button>
+              <div className="flex shrink-0 items-center gap-1 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                <button
+                  type="button"
+                  onClick={() => openReactionPicker(message.id)}
+                  aria-label={`Add a reaction to ${message.username}'s message`}
+                  className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white"
+                >
+                  <SmilePlus size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => replyToMessage(message)}
+                  aria-label={`Reply to ${message.username}`}
+                  className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white"
+                >
+                  <MessageSquareReply size={14} />
+                </button>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => void togglePin(message)}
+                    disabled={pinningMessageId !== ""}
+                    aria-label={`${message.isPinned ? "Unpin" : "Pin"} ${message.username}'s message`}
+                    aria-pressed={message.isPinned}
+                    className={`grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-white/10 shadow-lg transition hover:bg-white/20 disabled:opacity-50 ${
+                      message.isPinned ? "text-amber-200" : "text-zinc-300 hover:text-white"
+                    }`}
+                  >
+                    {pinningMessageId === message.id
+                      ? <LoaderCircle size={13} className="animate-spin" />
+                      : <Pin size={13} />}
+                  </button>
+                )}
+              </div>
             </div>
           </article>
-        ))}
+          );
+        })}
         <div ref={bottomRef} />
       </div>
 
@@ -609,6 +817,30 @@ export function ChatPanel({
             </button>
           </div>
         )}
+        {replyTarget && (
+          <div className="mb-2 flex items-center gap-2 rounded-xl border border-sky-200/10 bg-[#17191d]/90 p-2">
+            <MessageSquareReply size={15} className="shrink-0 text-sky-200" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold text-sky-100">Replying to {replyTarget.username}</p>
+              <p className="truncate text-xs text-zinc-400">
+                {replyTarget.content || (replyTarget.imageUrl ? "Photo" : "Message")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReplyTarget(null)}
+              aria-label="Cancel reply"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        {typingUsers.length > 0 && (
+          <p aria-live="polite" className="mb-2 min-h-4 truncate text-[10px] text-zinc-400">
+            {typingUsers.join(", ")} {typingUsers.length === 1 ? "is" : "are"} typing…
+          </p>
+        )}
         <form onSubmit={sendMessage} className="flex items-center gap-2 rounded-2xl border border-white/[.12] bg-[#17191d]/95 p-1.5 shadow-inner shadow-black/30 transition focus-within:border-sky-300/40 focus-within:ring-2 focus-within:ring-sky-300/[.08]">
           <input
             ref={imageInputRef}
@@ -630,8 +862,9 @@ export function ChatPanel({
           <label htmlFor="chat-message" className="sr-only">Message the room</label>
           <input
             id="chat-message"
+            ref={messageInputRef}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => updateDraft(event.target.value)}
             maxLength={500}
             placeholder="Wmessage"
             className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500"

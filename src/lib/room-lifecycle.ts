@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { roomCapacitySlots, rooms } from "@/db/schema";
+import { getHyperbeamApiKey } from "@/lib/hyperbeam-accounts";
 import { getPusher } from "@/lib/pusher";
 import { isRecord } from "@/lib/validation";
 
@@ -35,12 +36,21 @@ export async function removeRoomIfUnoccupied(roomId: string, immediate = false):
     .select({
       id: rooms.id,
       hyperbeamSessionId: rooms.hyperbeamSessionId,
+      hyperbeamKeySlot: rooms.hyperbeamKeySlot,
       createdAt: rooms.createdAt,
     })
     .from(rooms)
     .where(and(eq(rooms.id, roomId), eq(rooms.isActive, true)))
     .limit(1);
   if (!room) return false;
+  const apiKey = getHyperbeamApiKey(room.hyperbeamKeySlot);
+  if (!apiKey) {
+    console.error("Could not delete an empty room because its Hyperbeam API key is not configured.", {
+      roomId: room.id,
+      hyperbeamKeySlot: room.hyperbeamKeySlot,
+    });
+    return false;
+  }
   if (!immediate && Date.now() - room.createdAt.getTime() < EMPTY_ROOM_GRACE_PERIOD_MS) return false;
 
   const initiallyOccupied = await getOccupiedRoomChannels();
@@ -73,32 +83,25 @@ export async function removeRoomIfUnoccupied(roomId: string, immediate = false):
     return false;
   }
 
-  const apiKey = process.env.HYPERBEAM_API_KEY;
-  if (apiKey) {
-    try {
-      const response = await fetch(
-        `https://engine.hyperbeam.com/v0/vm/${encodeURIComponent(room.hyperbeamSessionId)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${apiKey}` },
-          cache: "no-store",
-        },
-      );
-      if (!response.ok) {
-        console.error("Hyperbeam did not delete an empty room session.", {
-          roomId: room.id,
-          status: response.status,
-        });
-      }
-    } catch (error) {
-      console.error("Could not reach Hyperbeam while deleting an empty room.", {
+  try {
+    const response = await fetch(
+      `https://engine.hyperbeam.com/v0/vm/${encodeURIComponent(room.hyperbeamSessionId)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        cache: "no-store",
+      },
+    );
+    if (!response.ok) {
+      console.error("Hyperbeam did not delete an empty room session.", {
         roomId: room.id,
-        errorType: error instanceof Error ? error.name : "UnknownError",
+        status: response.status,
       });
     }
-  } else {
-    console.error("Could not delete an empty Hyperbeam session because the API key is missing.", {
+  } catch (error) {
+    console.error("Could not reach Hyperbeam while deleting an empty room.", {
       roomId: room.id,
+      errorType: error instanceof Error ? error.name : "UnknownError",
     });
   }
 

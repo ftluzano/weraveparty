@@ -10,6 +10,12 @@ import {
   releaseRoomCapacityReservation,
   reserveRoomCapacity,
 } from "@/lib/room-capacity";
+import {
+  getConfiguredHyperbeamKeySlots,
+  getHyperbeamApiKey,
+  getHyperbeamKeySlotForCapacitySlot,
+  HYPERBEAM_ROOMS_PER_ACCOUNT,
+} from "@/lib/hyperbeam-accounts";
 import { isRecord } from "@/lib/validation";
 
 type HyperbeamSession = {
@@ -105,9 +111,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sign in to create a room." }, { status: 401 });
   }
 
-  const apiKey = process.env.HYPERBEAM_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ error: "Hyperbeam is not configured on this server." }, { status: 503 });
+  const configuredKeySlots = getConfiguredHyperbeamKeySlots();
+  if (!configuredKeySlots.length) {
+    return NextResponse.json({ error: "No Hyperbeam API keys are configured on this server." }, { status: 503 });
   }
 
   let isPublic = true;
@@ -177,10 +183,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Could not check room capacity. Please try again." }, { status: 503 });
   }
   if (!reservation) {
+    const roomCapacity = configuredKeySlots.length * HYPERBEAM_ROOMS_PER_ACCOUNT;
     return NextResponse.json(
-      { error: "Both Hyperbeam room slots are in use. Try again when a room closes.", code: "ROOM_CAPACITY_REACHED" },
+      {
+        error: `All ${roomCapacity} Hyperbeam room slots are in use. Try again when a room closes.`,
+        code: "ROOM_CAPACITY_REACHED",
+      },
       { status: 409 },
     );
+  }
+
+  const hyperbeamKeySlot = getHyperbeamKeySlotForCapacitySlot(reservation.slot);
+  const apiKey = getHyperbeamApiKey(hyperbeamKeySlot);
+  if (!apiKey) {
+    await releaseReservation(reservation.reservationId);
+    console.error("A reserved room slot has no configured Hyperbeam API key.", {
+      slot: reservation.slot,
+      hyperbeamKeySlot,
+    });
+    return NextResponse.json({ error: "Hyperbeam is not configured for this room slot." }, { status: 503 });
   }
 
   let hyperbeamResponse: Response;
@@ -235,6 +256,7 @@ export async function POST(request: Request) {
       hyperbeamSessionId: session.session_id,
       hyperbeamEmbedUrl: session.embed_url,
       hyperbeamAdminToken: session.admin_token,
+      hyperbeamKeySlot,
       isActive: true,
       isPublic,
       passwordHash,

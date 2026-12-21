@@ -9,6 +9,7 @@ export const rooms = sqliteTable("rooms", {
   hyperbeamSessionId: text("hyperbeam_session_id").notNull(),
   hyperbeamEmbedUrl: text("hyperbeam_embed_url").notNull(),
   hyperbeamAdminToken: text("hyperbeam_admin_token").notNull(),
+  hyperbeamKeySlot: integer("hyperbeam_key_slot").notNull().default(1),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   isPublic: integer("is_public", { mode: "boolean" }).notNull().default(true),
   passwordHash: text("password_hash"),
@@ -28,6 +29,8 @@ export const messages = sqliteTable("messages", {
   content: text("content").notNull(),
   imageData: text("image_data"),
   imageMimeType: text("image_mime_type"),
+  replyToMessageId: text("reply_to_message_id"),
+  isPinned: integer("is_pinned", { mode: "boolean" }).notNull().default(false),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
@@ -82,6 +85,22 @@ export const roomNicknames = sqliteTable(
       table.roomId,
       table.normalizedName,
     ),
+  }),
+);
+
+export const roomKicks = sqliteTable(
+  "room_kicks",
+  {
+    roomId: text("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "cascade" }),
+    memberId: text("member_id").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.roomId, table.memberId] }),
   }),
 );
 
@@ -141,6 +160,13 @@ export const messageReactionsRelations = relations(messageReactions, ({ one }) =
 export const roomNicknamesRelations = relations(roomNicknames, ({ one }) => ({
   room: one(rooms, {
     fields: [roomNicknames.roomId],
+    references: [rooms.id],
+  }),
+}));
+
+export const roomKicksRelations = relations(roomKicks, ({ one }) => ({
+  room: one(rooms, {
+    fields: [roomKicks.roomId],
     references: [rooms.id],
   }),
 }));

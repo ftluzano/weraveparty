@@ -12,11 +12,12 @@ import {
   Settings,
   Shield,
   Users,
+  UserRoundX,
   X,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "@/components/chat-panel";
 import { ProfileSettings } from "@/components/profile-settings";
 import { RoomPresence, type RoomMember } from "@/components/room-presence";
@@ -62,6 +63,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [browserUserId, setBrowserUserId] = useState("");
   const [members, setMembers] = useState<RoomMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isKicked, setIsKicked] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [roomPassword, setRoomPassword] = useState("");
   const [isUnlocking, setIsUnlocking] = useState(false);
@@ -73,6 +75,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [controlError, setControlError] = useState("");
   const [error, setError] = useState("");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const handleKicked = useCallback(() => setIsKicked(true), []);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -93,12 +96,21 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }, [roomId]);
 
   useEffect(() => {
+    if (!guestId) return;
     let cancelled = false;
 
     async function loadRoom() {
       try {
-        const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, { cache: "no-store" });
+        const query = new URLSearchParams({ guestId });
+        const response = await fetch(
+          `/api/rooms/${encodeURIComponent(roomId)}?${query.toString()}`,
+          { cache: "no-store" },
+        );
         const payload: unknown = await readJsonResponse(response);
+        if (response.status === 403 && isRecord(payload) && payload.code === "ROOM_KICKED") {
+          if (!cancelled) setIsKicked(true);
+          return;
+        }
         if (
           !response.ok &&
           payload &&
@@ -153,7 +165,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [roomId]);
+  }, [guestId, roomId]);
 
   useEffect(() => {
     if (!room || !guestId) return;
@@ -321,12 +333,54 @@ export function RoomClient({ roomId }: { roomId: string }) {
     }
   }
 
+  async function kickMember(member: RoomMember) {
+    if (!room || !isHost || member.isHost || updatingMemberId) return;
+
+    setUpdatingMemberId(member.id);
+    setControlError("");
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/kick`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId: member.id }),
+      });
+      const payload = await readJsonResponse(response);
+      const message =
+        isRecord(payload) && typeof payload.error === "string"
+          ? payload.error
+          : "Could not remove this participant.";
+      if (!response.ok) throw new Error(message);
+      setMembers((current) => current.filter((item) => item.id !== member.id));
+    } catch (reason) {
+      setControlError(reason instanceof Error ? reason.message : "Could not remove this participant.");
+    } finally {
+      setUpdatingMemberId("");
+    }
+  }
+
   if (isLoading) {
     return (
       <main className="grid min-h-screen place-items-center bg-ink text-zinc-400">
         <div className="flex items-center gap-3 text-sm">
           <LoaderCircle size={20} className="animate-spin text-accent" />
           Finding your room…
+        </div>
+      </main>
+    );
+  }
+
+  if (isKicked) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-ink px-5 text-center text-white">
+        <div className="max-w-sm">
+          <div className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-rose-400/10 text-rose-300">
+            <UserRoundX size={20} />
+          </div>
+          <h1 className="mt-4 text-xl font-semibold">Removed from room</h1>
+          <p className="mt-2 text-sm leading-6 text-zinc-400">The host removed you from this room.</p>
+          <Link href="/" className="mt-6 inline-flex rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium hover:bg-white/15">
+            Back to WeRaveParty
+          </Link>
         </div>
       </main>
     );
@@ -391,10 +445,12 @@ export function RoomClient({ roomId }: { roomId: string }) {
         <RoomPresence
           roomId={room.id}
           guestId={guestId}
+          memberId={currentMemberId}
           name={displayName.trim() || "Guest"}
           browserUserId={browserUserId}
           onMembersChange={setMembers}
           onError={setPresenceError}
+          onKicked={handleKicked}
         />
       )}
       <header className="relative z-20 flex min-h-16 items-center justify-between gap-3 border-b border-white/[.07] bg-black/10 px-4 backdrop-blur-md sm:px-6">
@@ -511,23 +567,37 @@ export function RoomClient({ roomId }: { roomId: string }) {
                     </p>
                   </div>
                   {isHost && !member.isHost && (
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={member.canControl}
-                      aria-label={`${member.canControl ? "Revoke" : "Grant"} browser control for ${member.name}`}
-                      disabled={updatingMemberId !== "" || member.browserUserId === ""}
-                      onClick={() => void updateMemberControl(member, !member.canControl)}
-                      className={`relative h-6 w-11 shrink-0 rounded-full border transition disabled:cursor-wait disabled:opacity-50 ${
-                        member.canControl ? "border-emerald-200/50 bg-emerald-300/70" : "border-white/15 bg-white/10"
-                      }`}
-                    >
-                      <span className={`absolute top-0.5 grid h-4 w-4 place-items-center rounded-full bg-white text-[#101512] shadow transition ${
-                        member.canControl ? "left-[1.35rem]" : "left-0.5"
-                      }`}>
-                        {updatingMemberId === member.id ? <LoaderCircle size={11} className="animate-spin" /> : null}
-                      </span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={member.canControl}
+                        aria-label={`${member.canControl ? "Revoke" : "Grant"} browser control for ${member.name}`}
+                        disabled={updatingMemberId !== "" || member.browserUserId === ""}
+                        onClick={() => void updateMemberControl(member, !member.canControl)}
+                        className={`relative h-6 w-11 shrink-0 rounded-full border transition disabled:cursor-wait disabled:opacity-50 ${
+                          member.canControl ? "border-emerald-200/50 bg-emerald-300/70" : "border-white/15 bg-white/10"
+                        }`}
+                      >
+                        <span className={`absolute top-0.5 grid h-4 w-4 place-items-center rounded-full bg-white text-[#101512] shadow transition ${
+                          member.canControl ? "left-[1.35rem]" : "left-0.5"
+                        }`}>
+                          {updatingMemberId === member.id ? <LoaderCircle size={11} className="animate-spin" /> : null}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${member.name} from room`}
+                        title={`Remove ${member.name} from room`}
+                        disabled={updatingMemberId !== ""}
+                        onClick={() => void kickMember(member)}
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-400 transition hover:bg-rose-400/10 hover:text-rose-300 disabled:cursor-wait disabled:opacity-50"
+                      >
+                        {updatingMemberId === member.id
+                          ? <LoaderCircle size={15} className="animate-spin" />
+                          : <UserRoundX size={15} />}
+                      </button>
+                    </>
                   )}
                   {!isHost && !member.isHost && (
                     <span className="text-[10px] text-zinc-500">{member.canControl ? "Control on" : "View only"}</span>
@@ -540,7 +610,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
                 </li>
               )}
             </ul>
-            {isHost && <p className="border-t border-white/[.07] px-4 py-3 text-[11px] leading-5 text-zinc-500">Grant browser control to individual viewers. Host control always stays enabled.</p>}
+            {isHost && <p className="border-t border-white/[.07] px-4 py-3 text-[11px] leading-5 text-zinc-500">Grant browser control or remove a participant. Removed members cannot rejoin until the room closes.</p>}
           </section>
         )}
       </header>
@@ -563,7 +633,12 @@ export function RoomClient({ roomId }: { roomId: string }) {
             </div>
           </div>
           <div className="min-h-0 flex-1">
-            <ChatPanel roomId={room.id} username={displayName.trim() || "Guest"} guestId={guestId} />
+            <ChatPanel
+              roomId={room.id}
+              username={displayName.trim() || "Guest"}
+              guestId={guestId}
+              isHost={isHost}
+            />
           </div>
         </aside>
       </div>

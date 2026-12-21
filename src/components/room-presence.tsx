@@ -50,17 +50,21 @@ function readMember(value: unknown): RoomMember | null {
 export function RoomPresence({
   roomId,
   guestId,
+  memberId,
   name,
   browserUserId,
   onMembersChange,
   onError,
+  onKicked,
 }: {
   roomId: string;
   guestId: string;
+  memberId: string;
   name: string;
   browserUserId: string;
   onMembersChange: Dispatch<SetStateAction<RoomMember[]>>;
   onError: (message: string) => void;
+  onKicked: () => void;
 }) {
   useEffect(() => {
     const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
@@ -95,11 +99,48 @@ export function RoomPresence({
       onMembersChange(currentMembers);
     }
 
-    channel.bind("pusher:subscription_succeeded", syncMembers);
+    async function checkKickStatus() {
+      const query = new URLSearchParams({ guestId });
+      const response = await fetch(
+        `/api/rooms/${encodeURIComponent(roomId)}/kick?${query.toString()}`,
+        { cache: "no-store" },
+      );
+      const payload: unknown = await response.json().catch(() => null);
+      if (response.status === 403 && isRecord(payload) && payload.code === "ROOM_KICKED") {
+        onKicked();
+        return;
+      }
+      if (!response.ok) {
+        throw new Error(
+          isRecord(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "Could not verify room access.",
+        );
+      }
+    }
+
+    function verifyKickStatus() {
+      void checkKickStatus().catch(() => {
+        onError("Could not verify your access to this room.");
+      });
+    }
+
+    channel.bind("pusher:subscription_succeeded", () => {
+      syncMembers();
+      verifyKickStatus();
+    });
     channel.bind("pusher:member_added", syncMembers);
     channel.bind("pusher:member_removed", syncMembers);
+    channel.bind("room-member-kicked", (payload: unknown) => {
+      if (!isRecord(payload) || typeof payload.memberId !== "string") return;
+      onMembersChange((currentMembers) =>
+        currentMembers.filter((member) => member.id !== payload.memberId),
+      );
+      if (payload.memberId === memberId) onKicked();
+    });
     channel.bind("pusher:subscription_error", () => {
       onError("Could not load room participants. Check the room connection and try again.");
+      verifyKickStatus();
     });
     channel.bind("room-control-updated", (payload: unknown) => {
       if (
@@ -166,7 +207,7 @@ export function RoomPresence({
       pusher.unsubscribe(`presence-room-${roomId}`);
       pusher.disconnect();
     };
-  }, [browserUserId, guestId, name, onError, onMembersChange, roomId]);
+  }, [browserUserId, guestId, memberId, name, onError, onKicked, onMembersChange, roomId]);
 
   return null;
 }

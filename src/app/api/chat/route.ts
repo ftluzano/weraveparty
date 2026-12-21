@@ -7,12 +7,13 @@ import { messageReactions, messages, profiles, roomNicknames, rooms } from "@/db
 import { getPublicBadgeType, getPublicBadgeTypes } from "@/lib/user-badge-data";
 import { getPusher } from "@/lib/pusher";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getRoomKickResponse } from "@/lib/room-kicks";
 import { getDisplayName, isRecord, isValidRoomId } from "@/lib/validation";
 
 const isValidGuestId = (value: string | null): value is string =>
   value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 
-const MAX_CHAT_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
 const allowedImageMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 function getImageMimeType(bytes: Uint8Array): string | null {
@@ -58,6 +59,9 @@ export async function GET(request: Request) {
   const { userId } = await auth();
   const guestId = searchParams.get("guestId");
   const currentUserId = userId ?? (isValidGuestId(guestId) ? `guest-${guestId}` : null);
+  if (!currentUserId) {
+    return NextResponse.json({ error: "A guest identity is required to load chat." }, { status: 400 });
+  }
   const db = getDb();
   const [room] = await db
     .select({
@@ -79,8 +83,12 @@ export async function GET(request: Request) {
       { status: 423 },
     );
   }
+  if (currentUserId) {
+    const kickResponse = await getRoomKickResponse(room.id, currentUserId);
+    if (kickResponse) return kickResponse;
+  }
 
-  const history = await db
+  const recentHistory = await db
     .select({
       id: messages.id,
       userId: messages.userId,
@@ -88,12 +96,49 @@ export async function GET(request: Request) {
       avatarUrl: messages.avatarUrl,
       content: messages.content,
       imageMimeType: messages.imageMimeType,
+      replyToMessageId: messages.replyToMessageId,
+      isPinned: messages.isPinned,
       createdAt: messages.createdAt,
     })
     .from(messages)
     .where(eq(messages.roomId, roomId))
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(100);
+  const pinnedHistory = await db
+    .select({
+      id: messages.id,
+      userId: messages.userId,
+      username: messages.username,
+      avatarUrl: messages.avatarUrl,
+      content: messages.content,
+      imageMimeType: messages.imageMimeType,
+      replyToMessageId: messages.replyToMessageId,
+      isPinned: messages.isPinned,
+      createdAt: messages.createdAt,
+    })
+    .from(messages)
+    .where(and(eq(messages.roomId, roomId), eq(messages.isPinned, true)));
+  const historyById = new Map(
+    [...recentHistory, ...pinnedHistory].map((message) => [message.id, message]),
+  );
+  const history = [...historyById.values()].sort(
+    (first, second) => second.createdAt.getTime() - first.createdAt.getTime(),
+  );
+  const replyIds = [...new Set(history.flatMap((message) =>
+    message.replyToMessageId ? [message.replyToMessageId] : [],
+  ))];
+  const replyMessages = replyIds.length
+    ? await db
+        .select({
+          id: messages.id,
+          username: messages.username,
+          content: messages.content,
+          imageMimeType: messages.imageMimeType,
+        })
+        .from(messages)
+        .where(and(eq(messages.roomId, roomId), inArray(messages.id, replyIds)))
+    : [];
+  const repliesById = new Map(replyMessages.map((message) => [message.id, message]));
   const badgeTypes = await getPublicBadgeTypes(history.map((message) => message.userId));
 
   const reactionRows = history.length
@@ -126,6 +171,20 @@ export async function GET(request: Request) {
       badgeType: badgeTypes.get(message.userId) ?? null,
       content: message.content,
       imageUrl: message.imageMimeType ? `/api/chat/${encodeURIComponent(message.id)}/image` : null,
+      replyTo: message.replyToMessageId
+        ? (() => {
+            const reply = repliesById.get(message.replyToMessageId);
+            return reply
+              ? {
+                  id: reply.id,
+                  username: reply.username,
+                  content: reply.content,
+                  hasImage: Boolean(reply.imageMimeType),
+                }
+              : null;
+          })()
+        : null,
+      isPinned: message.isPinned,
       createdAt: message.createdAt.toISOString(),
       isMine: currentUserId !== null && message.userId === currentUserId,
       reactions: [...(countsByMessage.get(message.id) ?? new Map()).entries()].map(
@@ -153,6 +212,7 @@ export async function POST(request: Request) {
         username: formData.get("username"),
         guestId: formData.get("guestId"),
         content: formData.get("content"),
+        replyToMessageId: formData.get("replyToMessageId"),
       };
     } else {
       body = await request.json();
@@ -178,11 +238,26 @@ export async function POST(request: Request) {
     );
   }
 
+  let replyToMessageId: string | null = null;
+  if (
+    body.replyToMessageId !== undefined &&
+    body.replyToMessageId !== null &&
+    body.replyToMessageId !== ""
+  ) {
+    if (
+      typeof body.replyToMessageId !== "string" ||
+      !/^[0-9a-f-]{36}$/i.test(body.replyToMessageId)
+    ) {
+      return NextResponse.json({ error: "The reply target is invalid." }, { status: 400 });
+    }
+    replyToMessageId = body.replyToMessageId;
+  }
+
   let imageData: string | null = null;
   let imageMimeType: string | null = null;
   if (imageFile) {
     if (imageFile.size > MAX_CHAT_IMAGE_BYTES) {
-      return NextResponse.json({ error: "Images must be 2 MB or smaller." }, { status: 413 });
+      return NextResponse.json({ error: "Images must be 5 MB or smaller." }, { status: 413 });
     }
     const bytes = new Uint8Array(await imageFile.arrayBuffer());
     const detectedMimeType = getImageMimeType(bytes);
@@ -208,6 +283,7 @@ export async function POST(request: Request) {
   if (!userId && (!requestedName || !guestId)) {
     return NextResponse.json({ error: "Guests must provide a display name and guest identity." }, { status: 400 });
   }
+  const memberId = userId ?? `guest-${guestId}`;
 
   const db = getDb();
   const [room] = await db
@@ -230,8 +306,40 @@ export async function POST(request: Request) {
       { status: 423 },
     );
   }
+  const kickResponse = await getRoomKickResponse(room.id, memberId);
+  if (kickResponse) return kickResponse;
 
-  const memberId = userId ?? `guest-${guestId}`;
+  let replyTo: {
+    id: string;
+    username: string;
+    content: string;
+    hasImage: boolean;
+  } | null = null;
+  if (replyToMessageId) {
+    const [replyMessage] = await db
+      .select({
+        id: messages.id,
+        username: messages.username,
+        content: messages.content,
+        imageMimeType: messages.imageMimeType,
+      })
+      .from(messages)
+      .where(and(
+        eq(messages.id, replyToMessageId),
+        eq(messages.roomId, room.id),
+      ))
+      .limit(1);
+    if (!replyMessage) {
+      return NextResponse.json({ error: "The message you are replying to was not found." }, { status: 404 });
+    }
+    replyTo = {
+      id: replyMessage.id,
+      username: replyMessage.username,
+      content: replyMessage.content,
+      hasImage: Boolean(replyMessage.imageMimeType),
+    };
+  }
+
   let displayName = requestedName ?? "Member";
   let avatarUrl: string | null = null;
   const [nickname] = await db
@@ -263,6 +371,8 @@ export async function POST(request: Request) {
     content,
     imageData,
     imageMimeType,
+    replyToMessageId,
+    isPinned: false,
     createdAt,
   };
 
@@ -284,6 +394,8 @@ export async function POST(request: Request) {
       badgeType,
       content: message.content,
       imageUrl: imageMimeType ? `/api/chat/${encodeURIComponent(message.id)}/image` : null,
+      replyTo,
+      isPinned: message.isPinned,
       createdAt: createdAt.toISOString(),
       reactions: [],
       myReaction: null,
@@ -308,6 +420,8 @@ export async function POST(request: Request) {
         badgeType,
         content: message.content,
         imageUrl: imageMimeType ? `/api/chat/${encodeURIComponent(message.id)}/image` : null,
+        replyTo,
+        isPinned: message.isPinned,
         createdAt: message.createdAt.toISOString(),
         isMine: true,
         reactions: [],

@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { profiles, roomNicknames, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getRoomKickResponse } from "@/lib/room-kicks";
 import { getPublicBadgeType } from "@/lib/user-badge-data";
 import { getSafeProfileName, isValidRoomId } from "@/lib/validation";
 
@@ -93,6 +94,10 @@ export async function POST(request: Request) {
       { error: "Enter the password to access this private room.", code: "PASSWORD_REQUIRED" },
       { status: 423 },
     );
+  }
+  if (!isObserver) {
+    const kickResponse = await getRoomKickResponse(room.id, memberId);
+    if (kickResponse) return kickResponse;
   }
 
   try {

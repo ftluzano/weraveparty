@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getRoomKickResponse } from "@/lib/room-kicks";
 import { getSafeProfileName, isRecord, isValidRoomId, normalizeDisplayName } from "@/lib/validation";
 
 const NICKNAME_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -60,6 +61,9 @@ async function getRoomAndIdentity(
   }
 
   const memberId = userId ?? `guest-${guestId}`;
+  const kickResponse = await getRoomKickResponse(room.id, memberId);
+  if (kickResponse) return { response: kickResponse };
+
   let profile: typeof profiles.$inferSelect | null = null;
   if (userId) {
     [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);

@@ -4,7 +4,11 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { rooms } from "@/db/schema";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getRoomKickResponse } from "@/lib/room-kicks";
 import { isValidRoomId } from "@/lib/validation";
+
+const isValidGuestId = (value: string | null): value is string =>
+  value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 
 export async function GET(
   request: Request,
@@ -16,6 +20,10 @@ export async function GET(
   }
 
   const { userId } = await auth();
+  const guestId = new URL(request.url).searchParams.get("guestId");
+  if (!userId && !isValidGuestId(guestId)) {
+    return NextResponse.json({ error: "A guest identity is required to join this room." }, { status: 400 });
+  }
   const [room] = await getDb()
     .select({
       id: rooms.id,
@@ -38,6 +46,11 @@ export async function GET(
       { error: "Enter the password to join this private room.", code: "PASSWORD_REQUIRED" },
       { status: 423 },
     );
+  }
+  const memberId = userId ?? (isValidGuestId(guestId) ? `guest-${guestId}` : null);
+  if (memberId) {
+    const kickResponse = await getRoomKickResponse(room.id, memberId);
+    if (kickResponse) return kickResponse;
   }
   const result: {
     id: string;

@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { messageReactions, messages, rooms } from "@/db/schema";
 import { getPusher } from "@/lib/pusher";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getRoomKickResponse } from "@/lib/room-kicks";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
 const reactionOptions = ["👍", "❤️", "😂", "😮", "😢", "🎉"] as const;
@@ -63,6 +64,8 @@ export async function POST(request: Request) {
       { status: 423 },
     );
   }
+  const kickResponse = await getRoomKickResponse(room.id, memberId);
+  if (kickResponse) return kickResponse;
 
   const [message] = await db
     .select({ id: messages.id })

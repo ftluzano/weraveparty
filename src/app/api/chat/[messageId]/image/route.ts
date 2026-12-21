@@ -4,8 +4,11 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { messages, rooms } from "@/db/schema";
 import { hasRoomAccess } from "@/lib/room-access";
+import { getRoomKickResponse } from "@/lib/room-kicks";
 
 const allowedImageMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const isValidGuestId = (value: string | null): value is string =>
+  value !== null && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 
 export async function GET(
   request: Request,
@@ -53,6 +56,15 @@ export async function GET(
   const { userId } = await auth();
   if (!hasRoomAccess(request, room, userId)) {
     return new NextResponse("Room password required.", { status: 403 });
+  }
+  const guestId = new URL(request.url).searchParams.get("guestId");
+  const memberId = userId ?? (isValidGuestId(guestId) ? `guest-${guestId}` : null);
+  if (!memberId) {
+    return new NextResponse("A guest identity is required.", { status: 400 });
+  }
+  const kickResponse = await getRoomKickResponse(room.id, memberId);
+  if (kickResponse) {
+    return new NextResponse("You have been removed from this room by the host.", { status: 403 });
   }
 
   const image = Buffer.from(message.imageData, "base64");
