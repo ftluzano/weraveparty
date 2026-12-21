@@ -68,25 +68,36 @@ export async function POST(
     sessionUrl.search = "";
     sessionUrl.hash = "";
     const baseUrl = sessionUrl.toString().replace(/\/$/, "");
-    const operation = body.enabled ? "addRoles" : "removeRoles";
-    const response = await fetch(`${baseUrl}/${operation}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${room.adminToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify([[body.userId], ["control"], false]),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      const responseBody = await response.text();
-      const details = responseBody
-        .replace(/\s+/g, " ")
-        .replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]")
-        .slice(0, 200);
-      throw new Error(
-        `Hyperbeam ${operation} failed with status ${response.status}.${details ? ` ${details}` : ""}`,
-      );
+    const authorization = `Bearer ${room.adminToken}`;
+
+    async function callHyperbeam(operation: string, args: unknown[]) {
+      const response = await fetch(`${baseUrl}/${operation}`, {
+        method: "POST",
+        headers: {
+          Authorization: authorization,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(args),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const responseBody = await response.text();
+        const details = responseBody
+          .replace(/\s+/g, " ")
+          .replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]")
+          .slice(0, 200);
+        throw new Error(
+          `Hyperbeam ${operation} failed with status ${response.status}.${details ? ` ${details}` : ""}`,
+        );
+      }
+    }
+
+    if (body.enabled) {
+      await callHyperbeam("addRoles", [[body.userId], ["control"], false]);
+      await callHyperbeam("setPermissions", [body.userId, { control_disabled: false }]);
+    } else {
+      await callHyperbeam("setPermissions", [body.userId, { control_disabled: true }]);
+      await callHyperbeam("removeRoles", [[body.userId], ["control"], false]);
     }
 
     if (body.memberId) {
