@@ -9,7 +9,6 @@ import { getPusher } from "@/lib/pusher";
 import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
 import { getRoomKickResponse } from "@/lib/room-kicks";
-import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
 import {
   MAX_ROOM_IMAGE_BYTES,
   releaseRoomImageBytes,
@@ -54,11 +53,6 @@ export async function GET(request: Request) {
   if (!currentUserId) {
     return NextResponse.json({ error: "A valid guest session is required to load chat." }, { status: 401 });
   }
-  const rateLimitResponse = await enforceApiRateLimits(request, [
-    { action: "chat-read-member", identity: currentUserId, limit: 120, windowMs: 60 * 1000 },
-    { action: "chat-read-ip", identity: getClientIp(request), limit: 240, windowMs: 60 * 1000 },
-  ]);
-  if (rateLimitResponse) return rateLimitResponse;
   if (currentUserId) {
     const kickResponse = await getRoomKickResponse(room.id, currentUserId);
     if (kickResponse) return kickResponse;
@@ -172,10 +166,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const ipRateLimitResponse = await enforceApiRateLimits(request, [
-    { action: "chat-message-ip", identity: getClientIp(request), limit: 30, windowMs: 60 * 1000 },
-  ]);
-  if (ipRateLimitResponse) return ipRateLimitResponse;
+  const { userId } = await auth();
+  if (!userId) {
+    return NextResponse.json({ error: "Sign in to send chat messages." }, { status: 401 });
+  }
 
   let body: unknown;
   let imageFile: File | null = null;
@@ -254,20 +248,8 @@ export async function POST(request: Request) {
     imageData = Buffer.from(bytes).toString("base64");
     imageMimeType = detectedMimeType;
   }
-  const { userId } = await auth();
   const requestedName = getDisplayName(body.username);
-  if (!userId && !requestedName) {
-    return NextResponse.json({ error: "Guests must provide a display name." }, { status: 400 });
-  }
-  const memberId = userId ?? getGuestMemberIdFromRequest(request, body.roomId);
-  if (!memberId) {
-    return NextResponse.json({ error: "A valid guest session is required." }, { status: 401 });
-  }
-  const rateLimitResponse = await enforceApiRateLimits(request, [
-    { action: "chat-message-member", identity: memberId, limit: 10, windowMs: 60 * 1000 },
-  ]);
-  if (rateLimitResponse) return rateLimitResponse;
-
+  const memberId = userId;
   const db = getDb();
   const [room] = await db
     .select({

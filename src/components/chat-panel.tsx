@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInButton } from "@clerk/nextjs";
 import Pusher, { type Channel } from "pusher-js";
 import {
   ImagePlus,
@@ -157,11 +158,13 @@ export function ChatPanel({
   roomId,
   username,
   isHost,
+  canChat,
   onNowWatchingChange,
 }: {
   roomId: string;
   username: string;
   isHost: boolean;
+  canChat: boolean;
   onNowWatchingChange: (title: string | null) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -398,11 +401,12 @@ export function ChatPanel({
   }, [viewingImageUrl]);
 
   function openReactionPicker(messageId: string) {
+    if (!canChat) return;
     setActiveReactionMessageId((activeId) => activeId === messageId ? "" : messageId);
   }
 
   function startLongPress(event: ReactPointerEvent<HTMLElement>, messageId: string) {
-    if (event.pointerType === "mouse") return;
+    if (!canChat || event.pointerType === "mouse") return;
     if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
     holdTimerRef.current = window.setTimeout(() => {
       setActiveReactionMessageId(messageId);
@@ -446,6 +450,7 @@ export function ChatPanel({
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canChat) return;
     const content = draft.trim();
     if ((!content && !selectedImage) || isSending) return;
 
@@ -490,7 +495,7 @@ export function ChatPanel({
   function chooseImage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file) return;
+    if (!canChat || !file) return;
     if (file.size > 5 * 1024 * 1024) {
       setError("Images must be 5 MB or smaller.");
       return;
@@ -511,7 +516,7 @@ export function ChatPanel({
   }
 
   async function toggleReaction(messageId: string, emoji: ReactionEmoji) {
-    if (reactingMessageId) return;
+    if (!canChat || reactingMessageId) return;
 
     setReactingMessageId(messageId);
     setError("");
@@ -700,7 +705,7 @@ export function ChatPanel({
                         key={`${emoji}-${count}`}
                         type="button"
                         onClick={() => void toggleReaction(message.id, emoji)}
-                        disabled={reactingMessageId === message.id}
+                        disabled={!canChat || reactingMessageId === message.id}
                         aria-label={`${emoji} reaction, ${count} ${count === 1 ? "person" : "people"}`}
                         aria-pressed={message.myReaction === emoji}
                         className={`chat-reaction-pop inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-full border px-2 text-xs shadow-lg shadow-black/20 transition hover:scale-110 active:scale-95 disabled:opacity-50 ${
@@ -771,22 +776,26 @@ export function ChatPanel({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
-                <button
-                  type="button"
-                  onClick={() => openReactionPicker(message.id)}
-                  aria-label={`Add a reaction to ${message.username}'s message`}
-                  className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white"
-                >
-                  <SmilePlus size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => replyToMessage(message)}
-                  aria-label={`Reply to ${message.username}`}
-                  className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white"
-                >
-                  <MessageSquareReply size={14} />
-                </button>
+                {canChat && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openReactionPicker(message.id)}
+                      aria-label={`Add a reaction to ${message.username}'s message`}
+                      className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white"
+                    >
+                      <SmilePlus size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => replyToMessage(message)}
+                      aria-label={`Reply to ${message.username}`}
+                      className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-white/10 text-zinc-300 shadow-lg transition hover:bg-white/20 hover:text-white"
+                    >
+                      <MessageSquareReply size={14} />
+                    </button>
+                  </>
+                )}
                 {isHost && (
                   <button
                     type="button"
@@ -813,7 +822,7 @@ export function ChatPanel({
 
       <div className="relative z-10 border-t border-white/[.08] p-3">
         {error && <p role="alert" className="mb-2 text-xs text-rose-300">{error}</p>}
-        {selectedImage && imagePreviewUrl && (
+        {canChat && selectedImage && imagePreviewUrl && (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-white/10 bg-[#17191d]/90 p-2">
             <Image
               src={imagePreviewUrl}
@@ -834,7 +843,7 @@ export function ChatPanel({
             </button>
           </div>
         )}
-        {replyTarget && (
+        {canChat && replyTarget && (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-sky-200/10 bg-[#17191d]/90 p-2">
             <MessageSquareReply size={15} className="shrink-0 text-sky-200" />
             <div className="min-w-0 flex-1">
@@ -853,49 +862,62 @@ export function ChatPanel({
             </button>
           </div>
         )}
-        {typingUsers.length > 0 && (
+        {canChat && typingUsers.length > 0 && (
           <p aria-live="polite" className="mb-2 min-h-4 truncate text-[10px] text-zinc-400">
             {typingUsers.join(", ")} {typingUsers.length === 1 ? "is" : "are"} typing…
           </p>
         )}
-        <form onSubmit={sendMessage} className="flex items-center gap-2 rounded-2xl border border-white/[.12] bg-[#17191d]/95 p-1.5 shadow-inner shadow-black/30 transition focus-within:border-sky-300/40 focus-within:ring-2 focus-within:ring-sky-300/[.08]">
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            onChange={chooseImage}
-            className="sr-only"
-            aria-label="Choose an image to send"
-          />
-          <button
-            type="button"
-            onClick={() => imageInputRef.current?.click()}
-            disabled={isSending}
-            aria-label="Attach image"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-          >
-            <ImagePlus size={17} />
-          </button>
-          <label htmlFor="chat-message" className="sr-only">Message the room</label>
-          <input
-            id="chat-message"
-            ref={messageInputRef}
-            value={draft}
-            onChange={(event) => updateDraft(event.target.value)}
-            maxLength={500}
-            placeholder="Wmessage"
-            className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500"
-          />
-          <button
-            type="submit"
-            disabled={(!draft.trim() && !selectedImage) || isSending}
-            aria-label="Send message"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#1688ff] text-white shadow-sm shadow-blue-950/40 transition hover:scale-105 hover:bg-[#3298ff] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {isSending ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={15} />}
-          </button>
-        </form>
-        <p className="mt-2 text-center text-[10px] text-zinc-600">Double-click or press and hold a message to react</p>
+        {canChat ? (
+          <>
+            <form onSubmit={sendMessage} className="flex items-center gap-2 rounded-2xl border border-white/[.12] bg-[#17191d]/95 p-1.5 shadow-inner shadow-black/30 transition focus-within:border-sky-300/40 focus-within:ring-2 focus-within:ring-sky-300/[.08]">
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={chooseImage}
+                className="sr-only"
+                aria-label="Choose an image to send"
+              />
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                disabled={isSending}
+                aria-label="Attach image"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+              >
+                <ImagePlus size={17} />
+              </button>
+              <label htmlFor="chat-message" className="sr-only">Message the room</label>
+              <input
+                id="chat-message"
+                ref={messageInputRef}
+                value={draft}
+                onChange={(event) => updateDraft(event.target.value)}
+                maxLength={500}
+                placeholder="Wmessage"
+                className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500"
+              />
+              <button
+                type="submit"
+                disabled={(!draft.trim() && !selectedImage) || isSending}
+                aria-label="Send message"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#1688ff] text-white shadow-sm shadow-blue-950/40 transition hover:scale-105 hover:bg-[#3298ff] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isSending ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={15} />}
+              </button>
+            </form>
+            <p className="mt-2 text-center text-[10px] text-zinc-600">Double-click or press and hold a message to react</p>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[.12] bg-[#17191d]/95 p-3">
+            <span className="text-xs text-zinc-400">Sign in to send messages and reactions.</span>
+            <SignInButton mode="modal">
+              <button className="shrink-0 rounded-lg bg-[#1688ff] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#3298ff]">
+                Sign in
+              </button>
+            </SignInButton>
+          </div>
+        )}
       </div>
       {viewingImageUrl && createPortal(
         <div

@@ -4,7 +4,6 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { rooms } from "@/db/schema";
-import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
 import { hashRoomPassword } from "@/lib/room-access";
 import {
   attachRoomCapacityReservation,
@@ -112,12 +111,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sign in to create a room." }, { status: 401 });
   }
 
-  const rateLimitResponse = await enforceApiRateLimits(request, [
-    { action: "room-create-user", identity: userId, limit: 3, windowMs: 60 * 60 * 1000 },
-    { action: "room-create-ip", identity: getClientIp(request), limit: 10, windowMs: 60 * 60 * 1000 },
-  ]);
-  if (rateLimitResponse) return rateLimitResponse;
-
   const configuredKeySlots = getConfiguredHyperbeamKeySlots();
   if (!configuredKeySlots.length) {
     return NextResponse.json({ error: "No Hyperbeam API keys are configured on this server." }, { status: 503 });
@@ -156,11 +149,11 @@ export async function POST(request: Request) {
   if (!isPublic) {
     if (
       typeof body.password !== "string" ||
-      body.password.length < 8 ||
+      body.password.length < 4 ||
       body.password.length > 128
     ) {
       return NextResponse.json(
-        { error: "Private room passwords must be between 8 and 128 characters." },
+        { error: "Private room passwords must be between 4 and 128 characters." },
         { status: 400 },
       );
     }

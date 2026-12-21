@@ -34,7 +34,7 @@ WeRaveParty is a mobile-first co-watching room built with Next.js, Hyperbeam, Pu
 
 `NEXT_PUBLIC_*` values are intentionally public client configuration. Keep all other provider secrets private and never commit `.env.local`.
 
-Public room links let anyone join without signing in. Private rooms require the room password before the browser, chat, reactions, or participant presence can be accessed, except for the configured site administrator and room host. The site administrator is protected from being kicked by room hosts. New private-room passwords must be 8–128 characters. Private-room access is granted with a signed, HTTP-only cookie and expires after eight hours; its signature uses a dedicated `ROOM_ACCESS_SECRET`, separate from Clerk credentials. Generate it with `openssl rand -base64 32` and store it only in your environment secret manager. The room host can email an invitation; for a private room, share the password separately.
+Public room links let anyone join without signing in. Private rooms require the room password before the browser, chat, reactions, or participant presence can be accessed, except for the configured site administrator and room host. The site administrator is protected from being kicked by room hosts. New private-room passwords must be 4–128 characters. Private-room access is granted with a signed, HTTP-only cookie and expires after eight hours; its signature uses a dedicated `ROOM_ACCESS_SECRET`, separate from Clerk credentials. Generate it with `openssl rand -base64 32` and store it only in your environment secret manager. The room host can email an invitation; for a private room, share the password separately.
 
 Guests receive a random, room-scoped HTTP-only session cookie. Chat, kicks, and Pusher presence derive a public member ID from that private cookie, so the session secret is never sent in message bodies or Pusher authorization parameters. Existing guests receive a new identity the next time they join.
 
@@ -46,7 +46,7 @@ The room lobby shows live participant avatars and counts for public rooms and pr
 
 The room lobby shows the host's active browser tab title as "Now watching." Titles are detected automatically, may describe a non-movie page, and are visible only to viewers allowed to see that room.
 
-Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum eight characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
+Hosts must enter a room name before creating a room and can choose public access or a private room protected by a password (minimum four characters). Signed-in users can browse active public and private rooms on the landing page. Each participant sees their own elapsed time in the room.
 
 Signed-in users can edit a unique account name and profile picture from Profile settings. Account names are limited to letters, numbers, and spaces and can be changed once every seven days. Room nicknames use the same character rule and can be changed twice in a rolling seven-day window. These limits are enforced by the API and database, not only by the UI.
 
@@ -54,7 +54,11 @@ Signed-in users can request a self-attested Man or Woman verification badge from
 
 Chat supports text and JPEG, PNG, WebP, or GIF image messages up to 5 MB each, with a 50 MB aggregate image-storage cap per room, inline replies, host-managed pinned messages, typing indicators, and six reactions. Image usage is reserved atomically per room. Original image bytes are stored as a base64-encoded string in Turso's `messages.image_data` TEXT column; image access is restricted to room members and base64 is not sent through Pusher. Enable client events in the Pusher app settings for typing indicators.
 
-Abuse controls use shared Turso-backed fixed-window counters: room unlock is limited to 10 attempts per IP and room every 15 minutes; invitations to 5 per signed-in user per hour; room creation to 3 per user and 10 per IP per hour; chat sends to 10 per member and 30 per IP per minute. Configure Turso and apply the schema before deploying these controls.
+Guests can join rooms and read chat, but must sign in to send messages or reactions.
+
+Abuse controls use shared Turso-backed fixed-window counters for room unlocks (10 attempts per IP and room every 15 minutes), invitations (5 per signed-in user per hour), and Pusher authorization. Room creation and chat requests have no request-count rate limit. Chat image uploads remain limited to 5 MB per image and 50 MB of stored images per room. Configure Turso and apply the schema before deploying these controls.
+
+Pusher presence channels support up to 100 members, which limits the live participant list for each room. This is separate from Hyperbeam viewer access; the app does not enforce a hard 100-viewer cap on the shared browser.
 
 Room capacity is two Hyperbeam sessions per configured API key, up to ten total with all five keys. Set `HYPERBEAM_API_KEY` through `HYPERBEAM_API_KEY_5` to keys from the separate Hyperbeam developer accounts; each room stores its key slot so cleanup uses the same account that created it. Keep each key assigned to its slot while rooms created with it are active. A capacity slot is reserved before Hyperbeam is called so simultaneous requests cannot exceed the configured limit. The lobby and room-creation check reconcile stale, empty rooms against Pusher presence; enable Pusher's `channel_vacated` webhook for immediate cleanup and point it to `https://weraveparty.me/api/pusher/webhook` (use your deployed app URL). The webhook signature is verified with the Pusher server credentials. The app checks live presence before deleting a room and calls Hyperbeam to delete the VM. Hyperbeam's configured five-minute offline timeout remains a fallback if VM deletion fails.
 

@@ -779,6 +779,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
               roomId={room.id}
               username={displayName.trim() || "Guest"}
               isHost={isHost}
+              canChat={isLoaded && Boolean(user?.id)}
               onNowWatchingChange={setNowWatching}
             />
           </div>
