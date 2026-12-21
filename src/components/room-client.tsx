@@ -34,6 +34,7 @@ type RoomDetails = {
   name: string;
   embedUrl: string;
   adminToken?: string;
+  isAdmin: boolean;
   nowWatching: string | null;
 };
 
@@ -209,6 +210,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
           id: payload.id,
           name: payload.name,
           embedUrl: payload.embedUrl,
+          isAdmin: "isAdmin" in payload && payload.isAdmin === true,
           nowWatching: "nowWatching" in payload && typeof payload.nowWatching === "string"
             ? payload.nowWatching
             : null,
@@ -291,13 +293,16 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }, [room, roomId]);
 
   const isHost = Boolean(room?.adminToken);
+  const isSiteAdmin = room?.isAdmin === true;
   const currentMemberId = user?.id ?? memberId;
   const currentMember = useMemo(
     () => members.find((member) => member.id === currentMemberId),
     [currentMemberId, members],
   );
   const sortedMembers = useMemo(
-    () => [...members].sort((a, b) => Number(b.isHost) - Number(a.isHost)),
+    () =>     [...members].sort((a, b) =>
+      Number(b.isHost) - Number(a.isHost) || Number(b.isAdmin) - Number(a.isAdmin),
+    ),
     [members],
   );
 
@@ -691,12 +696,17 @@ export function RoomClient({ roomId }: { roomId: string }) {
                       </span>
                     </p>
                     <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
-                      {member.isHost ? <><Shield size={11} className="text-amber-200" /> Host</> : member.canControl ? "Can control browser" : "Viewer"}
+                      {member.isAdmin
+                        ? <><Shield size={11} className="text-sky-200" /> Admin</>
+                        : member.isHost
+                          ? <><Shield size={11} className="text-amber-200" /> Host</>
+                          : member.canControl
+                            ? "Can control browser"
+                            : "Viewer"}
                     </p>
                   </div>
                   {isHost && !member.isHost && (
-                    <>
-                      <button
+                    <button
                         type="button"
                         role="switch"
                         aria-checked={member.canControl}
@@ -712,7 +722,9 @@ export function RoomClient({ roomId }: { roomId: string }) {
                         }`}>
                           {updatingMemberId === member.id ? <LoaderCircle size={11} className="animate-spin" /> : null}
                         </span>
-                      </button>
+                    </button>
+                  )}
+                  {isHost && !member.isHost && !member.isAdmin && (
                       <button
                         type="button"
                         aria-label={`Remove ${member.name} from room`}
@@ -725,7 +737,6 @@ export function RoomClient({ roomId }: { roomId: string }) {
                           ? <LoaderCircle size={15} className="animate-spin" />
                           : <UserRoundX size={15} />}
                       </button>
-                    </>
                   )}
                   {!isHost && !member.isHost && (
                     <span className="text-[10px] text-zinc-500">{member.canControl ? "Control on" : "View only"}</span>
@@ -884,13 +895,15 @@ export function RoomClient({ roomId }: { roomId: string }) {
                   <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
                     isHost ? "bg-amber-100/10 text-amber-100" : "bg-white/[.06] text-zinc-300"
                   }`}>
-                    {isHost ? "Host" : "Viewer"}
+                    {isSiteAdmin ? "Admin" : isHost ? "Host" : "Viewer"}
                   </span>
                 </div>
                 <div className="mt-3 flex items-start gap-2.5">
                   {isHost ? <Shield size={15} className="mt-0.5 shrink-0 text-amber-200" /> : <Check size={15} className="mt-0.5 shrink-0 text-emerald-200" />}
                   <p className="text-xs leading-5 text-zinc-400">
-                    {isHost
+                    {isSiteAdmin
+                      ? "Site administrator access is protected from room kicks."
+                      : isHost
                       ? "Host browser control is always enabled. Manage viewer access from the People list."
                       : currentMember?.canControl
                         ? "The host has granted you browser control."

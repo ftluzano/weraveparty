@@ -6,6 +6,7 @@ import { rooms } from "@/db/schema";
 import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
 import { getRoomKickResponse } from "@/lib/room-kicks";
+import { isSiteAdmin } from "@/lib/site-admin";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
 function isMissingNowWatchingColumn(error: unknown): boolean {
@@ -98,11 +99,13 @@ export async function GET(
     name: string;
     embedUrl: string;
     adminToken?: string;
+    isAdmin: boolean;
     nowWatching: string | null;
   } = {
     id: room.id,
     name: room.name,
     embedUrl: room.hyperbeamEmbedUrl,
+    isAdmin: isSiteAdmin(userId),
     nowWatching: room.nowWatching,
   };
 

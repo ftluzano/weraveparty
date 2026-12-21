@@ -9,6 +9,7 @@ import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { getRoomKickResponse } from "@/lib/room-kicks";
 import { enforceApiRateLimits, getClientIp } from "@/lib/rate-limit";
 import { getPublicBadgeType } from "@/lib/user-badge-data";
+import { isSiteAdmin } from "@/lib/site-admin";
 import { getSafeProfileName, isValidRoomId } from "@/lib/validation";
 
 const isHyperbeamUserId = (value: string): boolean =>
@@ -144,6 +145,7 @@ export async function POST(request: Request) {
           name,
           avatarUrl,
           userId === room.hostId,
+          isSiteAdmin(userId),
           typeof browserUserId === "string" ? browserUserId : null,
           badgeType,
           isObserver,
@@ -166,6 +168,7 @@ function getPresenceAuthorization(
   name: string,
   avatarUrl: string | null,
   isHost: boolean,
+  isAdmin: boolean,
   browserUserId: string | null,
   badgeType: Awaited<ReturnType<typeof getPublicBadgeType>>,
   isObserver: boolean,
@@ -181,6 +184,7 @@ function getPresenceAuthorization(
           name,
           avatarUrl,
           isHost,
+          isAdmin,
           browserUserId,
           canControl: isHost,
           badgeType,

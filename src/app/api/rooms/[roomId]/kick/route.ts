@@ -7,6 +7,7 @@ import { getPusher } from "@/lib/pusher";
 import { getGuestMemberIdFromRequest } from "@/lib/guest-identity";
 import { hasRoomAccess } from "@/lib/room-access";
 import { getRoomKickResponse } from "@/lib/room-kicks";
+import { isSiteAdmin } from "@/lib/site-admin";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
 export async function GET(
@@ -92,6 +93,9 @@ export async function POST(
   }
   if (room.hostId !== userId) {
     return NextResponse.json({ error: "Only the room host can remove participants." }, { status: 403 });
+  }
+  if (isSiteAdmin(body.memberId)) {
+    return NextResponse.json({ error: "The site administrator cannot be removed from a room." }, { status: 403 });
   }
   if (body.memberId === room.hostId) {
     return NextResponse.json({ error: "The host cannot remove themselves." }, { status: 400 });

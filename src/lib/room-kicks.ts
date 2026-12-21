@@ -2,11 +2,14 @@ import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { roomKicks } from "@/db/schema";
+import { isSiteAdmin } from "@/lib/site-admin";
 
 export async function getRoomKickResponse(
   roomId: string,
   memberId: string,
 ): Promise<NextResponse | null> {
+  if (isSiteAdmin(memberId)) return null;
+
   const [kick] = await getDb()
     .select({ memberId: roomKicks.memberId })
     .from(roomKicks)

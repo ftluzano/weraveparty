@@ -1,7 +1,7 @@
 "use client";
 
 import type Hyperbeam from "@hyperbeam/web";
-import { Expand, Keyboard, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
+import { Expand, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import {
   FormEvent,
@@ -896,6 +896,18 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                     <MousePointer2 size={19} className="fill-white stroke-black" />
                   </div>
                 </div>
+                <textarea
+                  ref={mobileKeyboardBridgeRef}
+                  aria-label="Type into the shared browser"
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  enterKeyHint="done"
+                  onInput={handleMobileKeyboardInput}
+                  onKeyDown={handleMobileKeyboardKeyDown}
+                  className="pointer-events-none absolute left-1/2 top-1/2 z-[4] h-px w-px resize-none overflow-hidden border-0 p-0 opacity-0"
+                  tabIndex={-1}
+                />
               </>
             )}
             {isFullscreen && (
@@ -919,16 +931,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 <div className="flex flex-col items-center gap-3 text-sm text-zinc-400">
                   <LoaderCircle size={24} className="animate-spin text-accent" />
                   Starting the shared browser…
-                </div>
-              </div>
-            )}
-            {isReady && (connectionState === "connecting" || connectionState === "reconnecting") && (
-              <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
-                <div role="status" className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#101512]/90 px-4 py-3 text-sm text-zinc-200 shadow-xl">
-                  <LoaderCircle size={16} className="animate-spin text-emerald-200" />
-                  {connectionState === "reconnecting"
-                    ? "Reconnecting to the shared browser…"
-                    : "Connecting… tap the browser if prompted to play."}
                 </div>
               </div>
             )}
@@ -976,22 +978,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
               </div>
             )}
           </div>
-        </div>
-        <div className="flex w-full items-center gap-2 border-x border-white/10 bg-[#111518] px-3 py-2 sm:hidden">
-          <Keyboard size={16} className="shrink-0 text-zinc-400" aria-hidden="true" />
-          <textarea
-            ref={mobileKeyboardBridgeRef}
-            aria-label="Type into the shared browser"
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            enterKeyHint="done"
-            onInput={handleMobileKeyboardInput}
-            onKeyDown={handleMobileKeyboardKeyDown}
-            rows={1}
-            placeholder="Tap here to type in the shared browser"
-            className="h-10 min-w-0 flex-1 resize-none rounded-md border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-200/40 focus:outline-none"
-          />
         </div>
         <div aria-hidden="true" className="relative z-10 mx-[-1%] h-3 w-[102%] rounded-b-[1.1rem] border border-t-white/20 bg-gradient-to-b from-[#545b63] via-[#2a3036] to-[#11151a] shadow-[0_12px_24px_rgba(0,0,0,.32)]">
           <span className="absolute left-1/2 top-0 h-1 w-16 -translate-x-1/2 rounded-b-md bg-[#15191e]/80" />

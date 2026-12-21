@@ -10,6 +10,7 @@ import {
   ROOM_ACCESS_MAX_AGE_SECONDS,
   verifyRoomPassword,
 } from "@/lib/room-access";
+import { isSiteAdmin } from "@/lib/site-admin";
 import { isRecord, isValidRoomId } from "@/lib/validation";
 
 export async function POST(
@@ -69,7 +70,7 @@ export async function POST(
   }
 
   const { userId } = await auth();
-  if (userId === room.hostId) {
+  if (userId === room.hostId || isSiteAdmin(userId)) {
     return NextResponse.json({ unlocked: true });
   }
   if (!room.passwordHash) {

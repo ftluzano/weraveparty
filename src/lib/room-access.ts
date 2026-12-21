@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { isSiteAdmin } from "@/lib/site-admin";
 
 const ACCESS_COOKIE_PREFIX = "wrp_room_access_";
 export const ROOM_ACCESS_MAX_AGE_SECONDS = 8 * 60 * 60;
@@ -71,7 +72,7 @@ export function hasRoomAccess(
   room: RoomAccessData,
   userId: string | null,
 ): boolean {
-  if (room.isPublic || userId === room.hostId) return true;
+  if (room.isPublic || userId === room.hostId || isSiteAdmin(userId)) return true;
 
   const cookieName = getRoomAccessCookieName(room.id);
   const cookieHeader = request.headers.get("cookie") ?? "";
