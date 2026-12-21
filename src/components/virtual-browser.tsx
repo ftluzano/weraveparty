@@ -1,9 +1,9 @@
 "use client";
 
 import Hyperbeam from "@hyperbeam/web";
-import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
+import { Expand, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
+import Image from "next/image";
 import {
-  FormEvent,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   WheelEvent as ReactWheelEvent,
@@ -99,13 +99,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const [isHostControlReady, setIsHostControlReady] = useState(false);
   const [isGrantingHostControl, setIsGrantingHostControl] = useState(false);
   const [hostControlError, setHostControlError] = useState("");
-  const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [showEmailInvite, setShowEmailInvite] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteStatus, setInviteStatus] = useState("");
-  const [inviteError, setInviteError] = useState("");
-  const [isSendingInvite, setIsSendingInvite] = useState(false);
   const browserStageRef = useRef<HTMLDivElement>(null);
   const isFullscreen = isNativeFullscreen || isFallbackFullscreen;
 
@@ -530,17 +523,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     }
   }
 
-  async function copyInvite() {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch (reason) {
-      console.error("Could not copy the room invite link.", reason);
-      setError("Could not access the clipboard. Copy the room URL from your browser.");
-    }
-  }
-
   const toggleFullscreen = useCallback(async () => {
     const stage = browserStageRef.current;
     if (!stage) return;
@@ -577,38 +559,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       void toggleFullscreen();
     },
   }), [toggleFullscreen]);
-
-  async function sendEmailInvite(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!room.adminToken || isSendingInvite) return;
-
-    setInviteError("");
-    setInviteStatus("");
-    setIsSendingInvite(true);
-    try {
-      const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/invite`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: inviteEmail }),
-      });
-      const payload = await readJsonResponse(response);
-      const message =
-        payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-          ? payload.error
-          : undefined;
-
-      if (!response.ok) {
-        throw new Error(message ?? `Could not send the invitation (HTTP ${response.status}).`);
-      }
-
-      setInviteStatus(`Invitation sent to ${inviteEmail.trim()}.`);
-      setInviteEmail("");
-    } catch (reason) {
-      setInviteError(reason instanceof Error ? reason.message : "Could not send the invitation. Please try again.");
-    } finally {
-      setIsSendingInvite(false);
-    }
-  }
 
   function getRemotePointerPosition(clientX: number, clientY: number) {
     const video = pictureInPictureVideoRef.current;
@@ -724,8 +674,14 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     <section className="relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-emerald-100/10 bg-[#101512] shadow-[0_24px_70px_rgba(0,0,0,.24)]">
       <div className="virtual-browser-toolbar flex min-h-14 items-center justify-between gap-3 border-b border-white/[.07] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
+          <Image
+            src="/badges/logo.png"
+            alt="WeRaveParty"
+            width={160}
+            height={90}
+            className="h-8 w-auto shrink-0 object-contain"
+          />
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-zinc-100">WeRaveParty</p>
             <p className="text-[11px] text-zinc-500">
               {connectionState === "playing"
                 ? "Shared browser"
@@ -766,29 +722,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           )}
           <button
             type="button"
-            onClick={copyInvite}
-            className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
-          >
-            <Copy size={14} />
-            <span className="hidden sm:inline">{copied ? "Copied!" : "Invite"}</span>
-          </button>
-          {room.adminToken && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowEmailInvite((shown) => !shown);
-                setInviteError("");
-                setInviteStatus("");
-              }}
-              aria-expanded={showEmailInvite}
-              className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
-            >
-              <Mail size={14} />
-              <span className="hidden sm:inline">Email invite</span>
-            </button>
-          )}
-          <button
-            type="button"
             onClick={() => void togglePictureInPicture()}
             disabled={!supportsPictureInPicture || !hasPictureInPictureVideo}
             aria-label={isPictureInPicture ? "Exit picture-in-picture" : "Picture-in-picture"}
@@ -819,40 +752,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           </button>
         </div>
       </div>
-
-      {showEmailInvite && room.adminToken && (
-        <form
-          onSubmit={sendEmailInvite}
-          className="absolute right-3 top-16 z-20 w-[min(21rem,calc(100%-1.5rem))] rounded-xl border border-white/10 bg-[#111713] p-4 shadow-2xl"
-        >
-          <label htmlFor="invite-email" className="mb-2 block text-sm font-medium text-zinc-200">
-            Invite by email
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="invite-email"
-              type="email"
-              required
-              maxLength={254}
-              value={inviteEmail}
-              onChange={(event) => setInviteEmail(event.target.value)}
-              placeholder="friend@example.com"
-              className="holiday-input min-w-0 flex-1 rounded-lg px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500"
-            />
-            <button
-              type="submit"
-              disabled={isSendingInvite}
-              className="holiday-button-primary inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-wait disabled:opacity-70"
-            >
-              {isSendingInvite && <LoaderCircle size={14} className="animate-spin" />}
-              Send
-            </button>
-          </div>
-          <p className="mt-2 text-xs text-zinc-500">The link opens the room directly. No account is required.</p>
-          {inviteError && <p role="alert" className="mt-2 text-xs text-rose-300">{inviteError}</p>}
-          {inviteStatus && <p role="status" className="mt-2 text-xs text-emerald-200">{inviteStatus}</p>}
-        </form>
-      )}
 
       <div className="relative flex min-h-[300px] flex-1 flex-col items-center bg-gradient-to-b from-[#1b2025] via-[#101418] to-[#272c32] px-2 pt-3 sm:px-5 sm:pt-4">
         <div ref={browserStageRef} className={`browser-fullscreen-stage relative flex min-h-[260px] w-full flex-1 flex-col overflow-hidden rounded-t-[1.1rem] border border-white/15 bg-[#050607] shadow-[0_16px_45px_rgba(0,0,0,.4),inset_0_1px_0_rgba(255,255,255,.08)] sm:min-h-[380px] ${isFallbackFullscreen ? "browser-fullscreen-fallback" : ""}`}>
@@ -967,11 +866,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
             {pictureInPictureError && (
               <div role="alert" className="absolute bottom-3 left-3 right-3 z-20 rounded-lg border border-rose-300/25 bg-rose-950/90 px-3 py-2 text-xs text-rose-100 shadow-lg">
                 {pictureInPictureError}
-              </div>
-            )}
-            {error && (
-              <div role="alert" className="pointer-events-none absolute bottom-3 left-3 right-3 rounded-lg border border-rose-400/20 bg-rose-950/80 px-3 py-2 text-xs text-rose-200">
-                {error}
               </div>
             )}
           </div>

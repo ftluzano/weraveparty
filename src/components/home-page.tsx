@@ -134,12 +134,12 @@ export function HomePage() {
       <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-center px-5 py-5 sm:px-8">
         <Link href="/" aria-label="WeRaveParty home" className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200">
           <Image
-            src="/werave-wordmark.png"
+            src="/badges/logo.png"
             alt="WeRaveParty — Watch together anywhere"
-            width={477}
-            height={117}
+            width={160}
+            height={90}
             priority
-            className="h-8 w-auto object-contain sm:h-12"
+            className="h-12 w-auto object-contain sm:h-16"
           />
         </Link>
         <div className="absolute right-5 flex items-center gap-3 sm:right-8">
@@ -323,7 +323,13 @@ export function HomePage() {
                 <span className="h-2 w-2 rounded-full bg-[#62a685]" />
               </div>
               <span className="text-[10px] font-medium uppercase tracking-[.2em] text-zinc-500">
-                WeRaveParty
+                <Image
+                  src="/badges/logo.png"
+                  alt="WeRaveParty"
+                  width={160}
+                  height={90}
+                  className="h-6 w-auto object-contain"
+                />
               </span>
               <Snowflake size={15} className="text-amber-200/70" />
             </div>

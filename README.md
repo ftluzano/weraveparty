@@ -190,10 +190,10 @@ Set `APP_URL` to `https://weraveparty.me` in Vercel. Verify that domain in Resen
 ├── public/
 │   ├── badges/
 │   │   ├── moderator.gif
+│   │   ├── favcon.png
+│   │   ├── logo.png
 │   │   ├── verified-man.gif
 │   │   └── verified-woman.gif
-│   ├── werave-wordmark.png
-│   ├── werave-logo.png
 │   └── xmass.gif
 ├── src/
 │   ├── middleware.ts

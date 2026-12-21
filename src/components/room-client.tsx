@@ -5,9 +5,11 @@ import {
   ArrowLeft,
   Check,
   Clock3,
+  Copy,
   Expand,
   LockKeyhole,
   LoaderCircle,
+  Mail,
   MessageCircle,
   Minimize2,
   Radio,
@@ -54,6 +56,9 @@ function formatElapsedTime(totalSeconds: number): string {
 
 export function RoomClient({ roomId }: { roomId: string }) {
   const { isLoaded, user } = useUser();
+  const [identityReadyFor, setIdentityReadyFor] = useState("");
+  const identityKey = isLoaded ? user?.id ?? "guest" : "";
+  const identityReady = identityKey !== "" && identityReadyFor === identityKey;
   const [room, setRoom] = useState<RoomDetails | null>(null);
   const [nowWatching, setNowWatching] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("Guest");
@@ -74,6 +79,12 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const [unlockError, setUnlockError] = useState("");
   const [isPeopleOpen, setIsPeopleOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isEmailInviteOpen, setIsEmailInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteStatus, setInviteStatus] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [isSendingInvite, setIsSendingInvite] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [updatingMemberId, setUpdatingMemberId] = useState("");
   const [presenceError, setPresenceError] = useState("");
   const [controlError, setControlError] = useState("");
@@ -83,11 +94,27 @@ export function RoomClient({ roomId }: { roomId: string }) {
   const virtualBrowserRef = useRef<VirtualBrowserHandle>(null);
   const handleKicked = useCallback(() => setIsKicked(true), []);
 
+  const suggestedDisplayName = useMemo(() => {
+    const accountName = [user?.firstName, user?.lastName]
+      .filter((part): part is string => typeof part === "string" && Boolean(part.trim()))
+      .join(" ");
+    const emailName = user?.primaryEmailAddress?.emailAddress.split("@")[0];
+    const name = user
+      ? user.fullName ||
+        user.username ||
+        accountName ||
+        emailName ||
+        `Member ${user.id.slice(-6)}`
+      : `Guest-${roomId.slice(0, 4)}`;
+    return name.slice(0, 40);
+  }, [roomId, user]);
+
   useEffect(() => {
     if (!isLoaded) return;
-    const suggestedName = user?.fullName || user?.username || `Guest-${roomId.slice(0, 4)}`;
-    setDisplayName(suggestedName.slice(0, 40));
-  }, [isLoaded, roomId, user?.fullName, user?.username]);
+    setNicknameLoaded(false);
+    setDisplayName(suggestedDisplayName);
+    setIdentityReadyFor(user?.id ?? "guest");
+  }, [isLoaded, suggestedDisplayName, user?.id]);
 
   useEffect(() => {
     const storageKey = `weraveparty_guest_${roomId}`;
@@ -102,7 +129,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
   }, [roomId]);
 
   useEffect(() => {
-    if (!guestId) return;
+    if (!identityReady || !guestId) return;
     let cancelled = false;
 
     async function loadRoom() {
@@ -175,10 +202,10 @@ export function RoomClient({ roomId }: { roomId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [guestId, roomId]);
+  }, [guestId, identityReady, roomId]);
 
   useEffect(() => {
-    if (!room || !guestId) return;
+    if (!identityReady || !room || !guestId) return;
     let cancelled = false;
     setNicknameLoaded(false);
     const query = new URLSearchParams({
@@ -222,7 +249,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [displayName, guestId, room]);
+  }, [displayName, guestId, identityReady, room]);
 
   useEffect(() => {
     if (!room) return;
@@ -277,6 +304,48 @@ export function RoomClient({ roomId }: { roomId: string }) {
       setNicknameError(reason instanceof Error ? reason.message : "Could not save your nickname.");
     } finally {
       setIsSavingNickname(false);
+    }
+  }
+
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedInvite(true);
+      window.setTimeout(() => setCopiedInvite(false), 1800);
+    } catch (reason) {
+      console.error("Could not copy the room invite link.", reason);
+      setInviteError("Could not access the clipboard. Copy the room URL from your browser.");
+    }
+  }
+
+  async function sendEmailInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!room?.adminToken || isSendingInvite) return;
+
+    setInviteError("");
+    setInviteStatus("");
+    setIsSendingInvite(true);
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: inviteEmail }),
+      });
+      const payload = await readJsonResponse(response);
+      const message =
+        isRecord(payload) && typeof payload.error === "string"
+          ? payload.error
+          : undefined;
+      if (!response.ok) {
+        throw new Error(message ?? `Could not send the invitation (HTTP ${response.status}).`);
+      }
+
+      setInviteStatus(`Invitation sent to ${inviteEmail.trim()}.`);
+      setInviteEmail("");
+    } catch (reason) {
+      setInviteError(reason instanceof Error ? reason.message : "Could not send the invitation. Please try again.");
+    } finally {
+      setIsSendingInvite(false);
     }
   }
 
@@ -475,7 +544,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
             alt="WeRaveParty"
             width={160}
             height={90}
-            className="hidden h-9 w-auto object-contain sm:block"
+            className="hidden h-12 w-auto object-contain sm:block"
           />
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold">{room.name}</h1>
@@ -690,12 +759,12 @@ export function RoomClient({ roomId }: { roomId: string }) {
             aria-modal="true"
             aria-labelledby="room-settings-title"
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-white/10 bg-[#101512] p-5 shadow-2xl sm:p-6"
+            className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#101512] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="room-settings-title" className="text-lg font-semibold text-white">Room settings</h2>
-                <p className="mt-1 text-xs text-zinc-500">Choose how you appear to everyone in this room.</p>
+                <p className="mt-1 text-xs text-zinc-500">Manage your room profile and invitations.</p>
               </div>
               <button
                 type="button"
@@ -705,6 +774,64 @@ export function RoomClient({ roomId }: { roomId: string }) {
               >
                 <X size={16} />
               </button>
+            </div>
+            <div className="mt-5 rounded-xl border border-white/[.07] bg-black/10 p-4">
+              <p className="text-xs font-medium text-zinc-300">Room invitations</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyInvite()}
+                  className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
+                >
+                  <Copy size={14} />
+                  {copiedInvite ? "Copied!" : "Invite"}
+                </button>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEmailInviteOpen((shown) => !shown);
+                      setInviteError("");
+                      setInviteStatus("");
+                    }}
+                    aria-expanded={isEmailInviteOpen}
+                    className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
+                  >
+                    <Mail size={14} />
+                    Email invite
+                  </button>
+                )}
+              </div>
+              {isEmailInviteOpen && isHost && (
+                <form onSubmit={sendEmailInvite} className="mt-4">
+                  <label htmlFor="room-settings-invite-email" className="mb-2 block text-sm font-medium text-zinc-200">
+                    Invite by email
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="room-settings-invite-email"
+                      type="email"
+                      required
+                      maxLength={254}
+                      value={inviteEmail}
+                      onChange={(event) => setInviteEmail(event.target.value)}
+                      placeholder="friend@example.com"
+                      className="holiday-input min-w-0 flex-1 rounded-lg px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSendingInvite}
+                      className="holiday-button-primary inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-wait disabled:opacity-70"
+                    >
+                      {isSendingInvite && <LoaderCircle size={14} className="animate-spin" />}
+                      Send
+                    </button>
+                  </div>
+                  <p className="mt-2 text-xs text-zinc-500">The link opens the room directly. No account is required.</p>
+                </form>
+              )}
+              {inviteError && <p role="alert" className="mt-2 text-xs text-rose-300">{inviteError}</p>}
+              {inviteStatus && <p role="status" className="mt-2 text-xs text-emerald-200">{inviteStatus}</p>}
             </div>
             <form onSubmit={(event) => void saveNickname(event)} className="mt-5">
               <label htmlFor="room-nickname" className="mb-2 block text-xs font-medium text-zinc-300">Nickname</label>

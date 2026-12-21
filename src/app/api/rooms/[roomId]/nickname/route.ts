@@ -67,44 +67,62 @@ async function getRoomAndIdentity(
   let profile: typeof profiles.$inferSelect | null = null;
   if (userId) {
     [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
-    if (!profile) {
+    if (!profile || !profile.avatarUrl) {
       const clerkUser = await currentUser();
+      const accountName = [clerkUser?.firstName, clerkUser?.lastName]
+        .filter((part): part is string => typeof part === "string" && Boolean(part.trim()))
+        .join(" ");
+      const emailName = clerkUser?.primaryEmailAddress?.emailAddress.split("@")[0];
       const suggestedName =
-        getSafeProfileName(clerkUser?.fullName) ?? `Member ${userId.slice(-6)}`;
-      try {
-        await db.insert(profiles).values({
-          userId,
-          displayName: suggestedName,
-          normalizedName: normalizeDisplayName(suggestedName),
-          avatarUrl: clerkUser?.imageUrl ?? null,
-        });
-      } catch (error) {
-        if (isUniqueConstraintError(error)) {
-          [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
-          if (!profile) {
-            const uniqueName = `${suggestedName} ${userId.slice(-4)}`;
-            try {
-              await db.insert(profiles).values({
-                userId,
-                displayName: uniqueName,
-                normalizedName: normalizeDisplayName(uniqueName),
-                avatarUrl: clerkUser?.imageUrl ?? null,
-              });
-            } catch (fallbackError) {
-              console.error("Could not assign a unique profile name to a room member.", {
-                errorType: fallbackError instanceof Error ? fallbackError.name : "UnknownError",
-              });
-              return { response: NextResponse.json({ error: "Could not load your profile." }, { status: 500 }) };
-            }
-          }
-        } else {
-          console.error("Could not initialize a room member profile.", {
-            errorType: error instanceof Error ? error.name : "UnknownError",
-          });
-          return { response: NextResponse.json({ error: "Could not load your profile." }, { status: 500 }) };
+        getSafeProfileName(clerkUser?.fullName) ??
+        getSafeProfileName(accountName) ??
+        getSafeProfileName(clerkUser?.username) ??
+        getSafeProfileName(emailName) ??
+        `Member ${userId.slice(-6)}`;
+      if (profile) {
+        if (clerkUser?.imageUrl) {
+          await db
+            .update(profiles)
+            .set({ avatarUrl: clerkUser.imageUrl, updatedAt: new Date() })
+            .where(eq(profiles.userId, userId));
+          profile = { ...profile, avatarUrl: clerkUser.imageUrl };
         }
+      } else {
+        try {
+          await db.insert(profiles).values({
+            userId,
+            displayName: suggestedName,
+            normalizedName: normalizeDisplayName(suggestedName),
+            avatarUrl: clerkUser?.imageUrl ?? null,
+          });
+        } catch (error) {
+          if (isUniqueConstraintError(error)) {
+            [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
+            if (!profile) {
+              const uniqueName = `${suggestedName} ${userId.slice(-4)}`;
+              try {
+                await db.insert(profiles).values({
+                  userId,
+                  displayName: uniqueName,
+                  normalizedName: normalizeDisplayName(uniqueName),
+                  avatarUrl: clerkUser?.imageUrl ?? null,
+                });
+              } catch (fallbackError) {
+                console.error("Could not assign a unique profile name to a room member.", {
+                  errorType: fallbackError instanceof Error ? fallbackError.name : "UnknownError",
+                });
+                return { response: NextResponse.json({ error: "Could not load your profile." }, { status: 500 }) };
+              }
+            }
+          } else {
+            console.error("Could not initialize a room member profile.", {
+              errorType: error instanceof Error ? error.name : "UnknownError",
+            });
+            return { response: NextResponse.json({ error: "Could not load your profile." }, { status: 500 }) };
+          }
+        }
+        [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
       }
-      [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
     }
   }
 
