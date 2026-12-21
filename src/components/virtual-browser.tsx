@@ -1,7 +1,7 @@
 "use client";
 
 import Hyperbeam from "@hyperbeam/web";
-import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, PictureInPicture2, RefreshCw, Volume2, VolumeX } from "lucide-react";
+import { Copy, Expand, LoaderCircle, Mail, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import {
   FormEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -91,8 +91,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const [browserError, setBrowserError] = useState("");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [hasPictureInPictureVideo, setHasPictureInPictureVideo] = useState(false);
-  const [hasPictureInPictureAudio, setHasPictureInPictureAudio] = useState(false);
-  const [isSharedAudioMuted, setIsSharedAudioMuted] = useState(true);
   const [isPictureInPicture, setIsPictureInPicture] = useState(false);
   const [supportsPictureInPicture, setSupportsPictureInPicture] = useState(false);
   const [pictureInPictureError, setPictureInPictureError] = useState("");
@@ -119,12 +117,9 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     if (withAudio && clientRef.current) clientRef.current.volume = 0;
     void video.play().then(() => {
       setPictureInPictureError("");
-      if (withAudio) setIsSharedAudioMuted(false);
-      else if (!pictureInPictureTracksRef.current.audio) setIsSharedAudioMuted(true);
     }).catch((reason: unknown) => {
       if (withAudio && reason instanceof Error && reason.name === "NotAllowedError") {
         video.muted = true;
-        setIsSharedAudioMuted(true);
         void video.play().catch((mutedReason: unknown) => {
           console.error("Could not start the picture-in-picture video.", {
             errorType: mutedReason instanceof Error ? mutedReason.name : "UnknownError",
@@ -153,7 +148,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     if (type === "video") {
       setHasPictureInPictureVideo(true);
     } else {
-      setHasPictureInPictureAudio(true);
       if (clientRef.current) clientRef.current.volume = 0;
     }
     if (video && pictureInPictureTracksRef.current.video) {
@@ -165,10 +159,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       stream.removeTrack(track);
       delete pictureInPictureTracksRef.current[type];
       if (type === "video") setHasPictureInPictureVideo(false);
-      if (type === "audio") {
-        setHasPictureInPictureAudio(false);
-        setIsSharedAudioMuted(true);
-      }
     }, { once: true });
   }, [playPictureInPictureStream]);
 
@@ -431,30 +421,17 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     room.id,
   ]);
 
-  async function toggleSharedAudio() {
+  function enableSharedAudioFromGesture() {
     const video = pictureInPictureVideoRef.current;
-    if (!video || !hasPictureInPictureAudio) return;
-
-    if (!isSharedAudioMuted) {
-      video.muted = true;
-      setIsSharedAudioMuted(true);
-      return;
-    }
-
+    if (!video || !pictureInPictureTracksRef.current.audio || !video.muted) return;
     video.muted = false;
     if (clientRef.current) clientRef.current.volume = 0;
-    try {
-      await video.play();
-      setIsSharedAudioMuted(false);
-      setPictureInPictureError("");
-    } catch (reason) {
+    void video.play().catch((reason: unknown) => {
       video.muted = true;
-      setIsSharedAudioMuted(true);
       console.error("Could not enable shared browser audio.", {
         errorType: reason instanceof Error ? reason.name : "UnknownError",
       });
-      setPictureInPictureError("Your browser blocked shared audio. Click Enable sound to try again.");
-    }
+    });
   }
 
   async function togglePictureInPicture() {
@@ -482,7 +459,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     if (pictureInPictureTracksRef.current.audio) {
       video.muted = false;
       if (clientRef.current) clientRef.current.volume = 0;
-      setIsSharedAudioMuted(false);
     }
 
     try {
@@ -691,6 +667,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     event.preventDefault();
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
+    enableSharedAudioFromGesture();
     updateRemotePointer(event);
     forwardRemoteMouseEvent(event, "mousedown");
   }
@@ -830,19 +807,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
             <PictureInPicture2 size={14} />
             <span className="hidden sm:inline">PiP</span>
           </button>
-          {hasPictureInPictureAudio && (
-            <button
-              type="button"
-              onClick={() => void toggleSharedAudio()}
-              aria-label={isSharedAudioMuted ? "Enable shared browser audio" : "Mute shared browser audio"}
-              aria-pressed={!isSharedAudioMuted}
-              title={isSharedAudioMuted ? "Enable shared browser audio" : "Mute shared browser audio"}
-              className="holiday-button-quiet inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium"
-            >
-              {isSharedAudioMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-              <span className="hidden sm:inline">{isSharedAudioMuted ? "Enable sound" : "Mute audio"}</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => void toggleFullscreen()}
@@ -900,7 +864,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
             <video
               ref={pictureInPictureVideoRef}
               autoPlay
-              muted={isSharedAudioMuted}
               playsInline
               aria-hidden="true"
               className={`pointer-events-none absolute inset-0 z-[1] h-full w-full bg-black object-contain ${
