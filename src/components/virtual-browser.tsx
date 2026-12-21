@@ -4,6 +4,7 @@ import Hyperbeam from "@hyperbeam/web";
 import { Expand, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import {
+  FormEvent,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   WheelEvent as ReactWheelEvent,
@@ -27,6 +28,11 @@ type RoomDetails = {
 };
 
 type PictureInPictureTrackType = "audio" | "video";
+type WebKitPictureInPictureVideo = HTMLVideoElement & {
+  webkitPresentationMode?: "inline" | "picture-in-picture" | "fullscreen";
+  webkitSetPresentationMode?: (mode: "inline" | "picture-in-picture") => void;
+  webkitSupportsPresentationMode?: (mode: "picture-in-picture") => boolean;
+};
 const MAX_NOW_WATCHING_LENGTH = 160;
 
 function getNowWatchingTitle(value: unknown): string | null {
@@ -86,6 +92,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const pictureInPictureStreamRef = useRef<MediaStream | null>(null);
   const pictureInPictureTracksRef = useRef<Partial<Record<PictureInPictureTrackType, MediaStreamTrack>>>({});
   const remotePointerRef = useRef<HTMLDivElement>(null);
+  const mobileKeyboardBridgeRef = useRef<HTMLTextAreaElement>(null);
   const [isReady, setIsReady] = useState(false);
   const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
   const [browserError, setBrowserError] = useState("");
@@ -156,19 +163,33 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   }, [playPictureInPictureStream]);
 
   useEffect(() => {
-    setSupportsPictureInPicture(document.pictureInPictureEnabled);
+    const video = pictureInPictureVideoRef.current as WebKitPictureInPictureVideo | null;
+    setSupportsPictureInPicture(Boolean(
+      document.pictureInPictureEnabled ||
+      video?.webkitSupportsPresentationMode?.("picture-in-picture"),
+    ));
   }, []);
 
   useEffect(() => {
     const video = pictureInPictureVideoRef.current;
     if (!video) return;
 
-    function handlePictureInPictureExit() {
-      setIsPictureInPicture(false);
+    function syncPictureInPictureState() {
+      const webkitVideo = video as WebKitPictureInPictureVideo;
+      setIsPictureInPicture(
+        document.pictureInPictureElement === video ||
+        webkitVideo.webkitPresentationMode === "picture-in-picture",
+      );
     }
 
-    video.addEventListener("leavepictureinpicture", handlePictureInPictureExit);
-    return () => video.removeEventListener("leavepictureinpicture", handlePictureInPictureExit);
+    video.addEventListener("enterpictureinpicture", syncPictureInPictureState);
+    video.addEventListener("leavepictureinpicture", syncPictureInPictureState);
+    video.addEventListener("webkitpresentationmodechanged", syncPictureInPictureState);
+    return () => {
+      video.removeEventListener("enterpictureinpicture", syncPictureInPictureState);
+      video.removeEventListener("leavepictureinpicture", syncPictureInPictureState);
+      video.removeEventListener("webkitpresentationmodechanged", syncPictureInPictureState);
+    };
   }, []);
 
   useEffect(() => {
@@ -399,8 +420,14 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
   async function togglePictureInPicture() {
     const video = pictureInPictureVideoRef.current;
+    const webkitVideo = video as WebKitPictureInPictureVideo | null;
     if (!video || !supportsPictureInPicture || !hasPictureInPictureVideo) {
       setPictureInPictureError("Picture-in-picture is not available in this browser.");
+      return;
+    }
+    if (webkitVideo?.webkitPresentationMode === "picture-in-picture") {
+      webkitVideo.webkitSetPresentationMode?.("inline");
+      setIsPictureInPicture(false);
       return;
     }
     if (document.pictureInPictureElement === video) {
@@ -424,11 +451,44 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       if (clientRef.current) clientRef.current.volume = 0;
     }
 
+    if (
+      !document.pictureInPictureEnabled &&
+      webkitVideo?.webkitSupportsPresentationMode?.("picture-in-picture") &&
+      webkitVideo.webkitSetPresentationMode
+    ) {
+      try {
+        webkitVideo.webkitSetPresentationMode("picture-in-picture");
+        setPictureInPictureError("");
+        setIsPictureInPicture(true);
+      } catch (reason) {
+        console.error("Could not enter Safari picture-in-picture.", {
+          errorType: reason instanceof Error ? reason.name : "UnknownError",
+        });
+        setPictureInPictureError("Safari could not start picture-in-picture for the shared browser.");
+      }
+      return;
+    }
+
     try {
       await video.requestPictureInPicture();
       setPictureInPictureError("");
       setIsPictureInPicture(true);
     } catch (reason) {
+      if (
+        webkitVideo?.webkitSupportsPresentationMode?.("picture-in-picture") &&
+        webkitVideo.webkitSetPresentationMode
+      ) {
+        try {
+          webkitVideo.webkitSetPresentationMode("picture-in-picture");
+          setPictureInPictureError("");
+          setIsPictureInPicture(true);
+          return;
+        } catch (fallbackReason) {
+          console.error("Could not start Safari picture-in-picture fallback.", {
+            errorType: fallbackReason instanceof Error ? fallbackReason.name : "UnknownError",
+          });
+        }
+      }
       console.error("Could not enter picture-in-picture.", {
         errorType: reason instanceof Error ? reason.name : "UnknownError",
       });
@@ -584,8 +644,12 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   }
 
   function handleRemotePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.currentTarget.focus();
+    if (event.pointerType === "touch") {
+      mobileKeyboardBridgeRef.current?.focus();
+    } else {
+      event.preventDefault();
+      event.currentTarget.focus();
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     enableSharedAudioFromGesture();
     updateRemotePointer(event);
@@ -629,6 +693,32 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
     });
+  }
+
+  function handleMobileKeyboardInput(event: FormEvent<HTMLTextAreaElement>) {
+    const inputEvent = event.nativeEvent as InputEvent;
+    if (inputEvent.isComposing) return;
+    const client = clientRef.current;
+    if (!client) return;
+
+    if (inputEvent.inputType === "deleteContentBackward") {
+      client.sendEvent({ type: "keydown", key: "Backspace" });
+      client.sendEvent({ type: "keyup", key: "Backspace" });
+      return;
+    }
+    if (inputEvent.inputType === "insertLineBreak" || inputEvent.inputType === "insertParagraph") {
+      client.sendEvent({ type: "keydown", key: "Enter" });
+      client.sendEvent({ type: "keyup", key: "Enter" });
+      return;
+    }
+
+    const text = inputEvent.data;
+    if (!text) return;
+    for (const key of text) {
+      client.sendEvent({ type: "keydown", key });
+      client.sendEvent({ type: "keyup", key });
+    }
+    event.currentTarget.value = "";
   }
 
   function handleRemoteWheel(event: ReactWheelEvent<HTMLDivElement>) {
@@ -740,28 +830,41 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
               }`}
             />
             {hasPictureInPictureVideo && (
-              <div
-                role="application"
-                aria-label="Shared browser controls"
-                tabIndex={0}
-                onPointerDown={handleRemotePointerDown}
-                onPointerMove={handleRemotePointerMove}
-                onPointerUp={handleRemotePointerUp}
-                onPointerCancel={handleRemotePointerUp}
-                onWheel={handleRemoteWheel}
-                onKeyDown={(event) => handleRemoteKey(event, "keydown")}
-                onKeyUp={(event) => handleRemoteKey(event, "keyup")}
-                onContextMenu={(event) => event.preventDefault()}
-                className="absolute inset-0 z-[2] touch-none cursor-none bg-transparent outline-none"
-              >
+              <>
                 <div
-                  ref={remotePointerRef}
-                  aria-hidden="true"
-                  className="pointer-events-none invisible absolute left-0 top-0 z-[3] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.9)]"
+                  role="application"
+                  aria-label="Shared browser controls"
+                  tabIndex={0}
+                  onPointerDown={handleRemotePointerDown}
+                  onPointerMove={handleRemotePointerMove}
+                  onPointerUp={handleRemotePointerUp}
+                  onPointerCancel={handleRemotePointerUp}
+                  onWheel={handleRemoteWheel}
+                  onKeyDown={(event) => handleRemoteKey(event, "keydown")}
+                  onKeyUp={(event) => handleRemoteKey(event, "keyup")}
+                  onContextMenu={(event) => event.preventDefault()}
+                  className="absolute inset-0 z-[2] touch-none cursor-none bg-transparent outline-none"
                 >
-                  <MousePointer2 size={19} className="fill-white stroke-black" />
+                  <div
+                    ref={remotePointerRef}
+                    aria-hidden="true"
+                    className="pointer-events-none invisible absolute left-0 top-0 z-[3] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.9)]"
+                  >
+                    <MousePointer2 size={19} className="fill-white stroke-black" />
+                  </div>
                 </div>
-              </div>
+                <textarea
+                  ref={mobileKeyboardBridgeRef}
+                  aria-label="Type into the shared browser"
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  enterKeyHint="done"
+                  onInput={handleMobileKeyboardInput}
+                  className="pointer-events-none absolute left-1/2 top-1/2 z-[4] h-px w-px resize-none overflow-hidden border-0 p-0 opacity-0"
+                  tabIndex={-1}
+                />
+              </>
             )}
             {isFullscreen && (
               <button

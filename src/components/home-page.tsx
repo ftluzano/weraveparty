@@ -1,6 +1,7 @@
 "use client";
 
 import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
+import { getRegionInfo } from "@hyperbeam/web";
 import { ArrowDown, ArrowRight, Gift, Globe2, Link2, LoaderCircle, LockKeyhole, Snowflake } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -13,6 +14,13 @@ function getRoomId(value: string): string {
   const input = value.trim();
   const match = input.match(/\/room\/([A-Za-z0-9_-]+)/);
   return match?.[1] ?? input;
+}
+
+const HYPERBEAM_REGIONS = ["NA", "EU", "AS"] as const;
+type HyperbeamRegion = (typeof HYPERBEAM_REGIONS)[number];
+
+function isHyperbeamRegion(value: unknown): value is HyperbeamRegion {
+  return typeof value === "string" && HYPERBEAM_REGIONS.includes(value as HyperbeamRegion);
 }
 
 export function HomePage() {
@@ -51,12 +59,38 @@ export function HomePage() {
     setCreateError("");
     setIsCreating(true);
     try {
+      let region: HyperbeamRegion | undefined;
+      try {
+        const cachedRegion = window.localStorage.getItem("weraveparty_hyperbeam_region");
+        if (isHyperbeamRegion(cachedRegion)) {
+          region = cachedRegion;
+        } else {
+          let timeoutId: number | undefined;
+          const regionInfo = await Promise.race([
+            getRegionInfo(),
+            new Promise<undefined>((resolve) => {
+              timeoutId = window.setTimeout(() => resolve(undefined), 1500);
+            }),
+          ]);
+          if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+          if (isHyperbeamRegion(regionInfo?.region)) {
+            region = regionInfo.region;
+            window.localStorage.setItem("weraveparty_hyperbeam_region", region);
+          }
+        }
+      } catch (reason) {
+        console.error("Could not detect the closest Hyperbeam region.", {
+          errorType: reason instanceof Error ? reason.name : "UnknownError",
+        });
+      }
+
       const response = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: normalizedName,
           visibility,
+          ...(region ? { region } : {}),
           ...(visibility === "private" ? { password: roomPassword } : {}),
         }),
       });

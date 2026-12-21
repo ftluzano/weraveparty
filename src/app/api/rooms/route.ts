@@ -135,6 +135,9 @@ export async function POST(request: Request) {
   if (roomName.length > 48) {
     return NextResponse.json({ error: "Room names must be 48 characters or fewer." }, { status: 400 });
   }
+  const region = body.region === "NA" || body.region === "EU" || body.region === "AS"
+    ? body.region
+    : undefined;
 
   if (body.visibility !== undefined) {
     if (body.visibility !== "public" && body.visibility !== "private") {
@@ -215,6 +218,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         start_url: "https://www.google.com",
+        ...(region ? { region } : {}),
         ublock: true,
         offline_timeout: 300,
         default_roles: ["chrome_apis", "resize"],
