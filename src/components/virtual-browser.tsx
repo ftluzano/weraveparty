@@ -673,6 +673,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   }
 
   function handleRemotePointerDown(event: ReactPointerEvent<HTMLTextAreaElement>) {
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     enableSharedAudioFromGesture();
     forwardRemoteMouseEvent(event, "mousedown");
@@ -888,6 +889,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 onFocus={() => setIsMobileKeyboardOpen(true)}
                 onBlur={() => setIsMobileKeyboardOpen(false)}
                 onPointerDown={handleRemotePointerDown}
+                onClick={(event) => event.preventDefault()}
                 onPointerMove={handleRemotePointerMove}
                 onPointerUp={handleRemotePointerUp}
                 onPointerCancel={handleRemotePointerUp}
