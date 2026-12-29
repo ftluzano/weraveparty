@@ -1,7 +1,7 @@
 "use client";
 
 import type Hyperbeam from "@hyperbeam/web";
-import { Expand, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
+import { Expand, Keyboard, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import {
   FormEvent,
@@ -95,6 +95,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const mobileKeyboardBridgeRef = useRef<HTMLTextAreaElement>(null);
   const [isReady, setIsReady] = useState(false);
   const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
+  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [browserError, setBrowserError] = useState("");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [hasPictureInPictureVideo, setHasPictureInPictureVideo] = useState(false);
@@ -672,10 +673,19 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   }
 
   function handleRemotePointerDown(event: ReactPointerEvent<HTMLTextAreaElement>) {
-    event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     enableSharedAudioFromGesture();
     forwardRemoteMouseEvent(event, "mousedown");
+  }
+
+  function toggleMobileKeyboard() {
+    const bridge = mobileKeyboardBridgeRef.current;
+    if (!bridge) return;
+    if (isMobileKeyboardOpen) {
+      bridge.blur();
+    } else {
+      bridge.focus({ preventScroll: true });
+    }
   }
 
   function handleRemotePointerMove(event: ReactPointerEvent<HTMLTextAreaElement>) {
@@ -875,6 +885,8 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 autoComplete="off"
                 autoCorrect="off"
                 enterKeyHint="done"
+                onFocus={() => setIsMobileKeyboardOpen(true)}
+                onBlur={() => setIsMobileKeyboardOpen(false)}
                 onPointerDown={handleRemotePointerDown}
                 onPointerMove={handleRemotePointerMove}
                 onPointerUp={handleRemotePointerUp}
@@ -896,6 +908,17 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
                 onInput={handleMobileKeyboardInput}
                 className="absolute inset-0 z-[2] h-full w-full resize-none appearance-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-transparent outline-none touch-none"
               />
+            )}
+            {hasPictureInPictureVideo && (
+              <button
+                type="button"
+                onClick={toggleMobileKeyboard}
+                aria-label={isMobileKeyboardOpen ? "Hide phone keyboard" : "Show phone keyboard"}
+                className="absolute bottom-3 right-3 z-[3] inline-flex h-10 items-center gap-2 rounded-lg border border-white/20 bg-black/80 px-3 text-xs font-medium text-white shadow-lg backdrop-blur hover:bg-black/95 sm:hidden"
+              >
+                <Keyboard size={16} />
+                <span>Type</span>
+              </button>
             )}
             {isFullscreen && (
               <button
