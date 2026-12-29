@@ -35,7 +35,7 @@ type WebKitPictureInPictureVideo = HTMLVideoElement & {
   webkitSupportsPresentationMode?: (mode: "picture-in-picture") => boolean;
 };
 const MAX_NOW_WATCHING_LENGTH = 160;
-const ADDRESS_BAR_CLICK_AREA = { left: 0.1, right: 0.9, top: 0.055, bottom: 0.125 };
+const ADDRESS_BAR_CLICK_AREA = { left: 0.08, right: 0.92, top: 0.04, bottom: 0.18 };
 
 function getNowWatchingTitle(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -903,7 +903,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
               onKeyDown={(event) => handleKeyboardBridgeKey(event, "keydown")}
               onKeyUp={(event) => handleKeyboardBridgeKey(event, "keyup")}
               onInput={handleMobileKeyboardInput}
-              className="pointer-events-none absolute left-0 top-0 z-[1] h-px w-px resize-none overflow-hidden border-0 p-0 opacity-0"
+              className="pointer-events-none absolute inset-0 z-[1] h-full w-full resize-none appearance-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-transparent outline-none touch-none"
             />
             {isFullscreen && (
               <button
