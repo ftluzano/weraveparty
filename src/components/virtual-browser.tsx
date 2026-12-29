@@ -1,7 +1,7 @@
 "use client";
 
 import type Hyperbeam from "@hyperbeam/web";
-import { Expand, Keyboard, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
+import { Expand, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import {
   FormEvent,
@@ -35,6 +35,7 @@ type WebKitPictureInPictureVideo = HTMLVideoElement & {
   webkitSupportsPresentationMode?: (mode: "picture-in-picture") => boolean;
 };
 const MAX_NOW_WATCHING_LENGTH = 160;
+const ADDRESS_BAR_CLICK_AREA = { left: 0.1, right: 0.9, top: 0.055, bottom: 0.125 };
 
 function getNowWatchingTitle(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -44,6 +45,14 @@ function getNowWatchingTitle(value: unknown): string | null {
     .trim()
     .slice(0, MAX_NOW_WATCHING_LENGTH);
   return title && !/^(?:new tab|google|about:blank)$/i.test(title) ? title : null;
+}
+
+function isAddressBarTap(position: { x: number; y: number } | null): boolean {
+  return position !== null &&
+    position.x >= ADDRESS_BAR_CLICK_AREA.left &&
+    position.x <= ADDRESS_BAR_CLICK_AREA.right &&
+    position.y >= ADDRESS_BAR_CLICK_AREA.top &&
+    position.y <= ADDRESS_BAR_CLICK_AREA.bottom;
 }
 
 async function readJsonResponse(response: Response): Promise<unknown> {
@@ -95,7 +104,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const mobileKeyboardBridgeRef = useRef<HTMLTextAreaElement>(null);
   const [isReady, setIsReady] = useState(false);
   const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
-  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [browserError, setBrowserError] = useState("");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [hasPictureInPictureVideo, setHasPictureInPictureVideo] = useState(false);
@@ -674,7 +682,12 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
 
   function handleRemotePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
+    const position = getRemotePointerPosition(event.clientX, event.clientY);
+    if (isAddressBarTap(position)) {
+      mobileKeyboardBridgeRef.current?.focus({ preventScroll: true });
+    } else {
+      event.currentTarget.focus({ preventScroll: true });
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     enableSharedAudioFromGesture();
     forwardRemoteMouseEvent(event, "mousedown");
@@ -752,16 +765,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     event.currentTarget.value = "";
   }
 
-  function toggleMobileKeyboard() {
-    const bridge = mobileKeyboardBridgeRef.current;
-    if (!bridge) return;
-    if (isMobileKeyboardOpen) {
-      bridge.blur();
-    } else {
-      bridge.focus({ preventScroll: true });
-    }
-  }
-
   function handleRemoteWheel(event: ReactWheelEvent<HTMLDivElement>) {
     event.preventDefault();
     clientRef.current?.sendEvent({
@@ -795,17 +798,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleMobileKeyboard}
-            disabled={!isReady}
-            aria-label={isMobileKeyboardOpen ? "Hide phone keyboard" : "Open phone keyboard"}
-            aria-pressed={isMobileKeyboardOpen}
-            title={isMobileKeyboardOpen ? "Hide phone keyboard" : "Open phone keyboard"}
-            className="holiday-button-quiet inline-flex h-9 w-9 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Keyboard size={15} />
-          </button>
           {room.adminToken && (
             <button
               type="button"
@@ -908,8 +900,6 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
               autoCorrect="off"
               enterKeyHint="done"
               tabIndex={-1}
-              onFocus={() => setIsMobileKeyboardOpen(true)}
-              onBlur={() => setIsMobileKeyboardOpen(false)}
               onKeyDown={(event) => handleKeyboardBridgeKey(event, "keydown")}
               onKeyUp={(event) => handleKeyboardBridgeKey(event, "keyup")}
               onInput={handleMobileKeyboardInput}
