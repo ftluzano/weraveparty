@@ -1,7 +1,7 @@
 "use client";
 
 import type Hyperbeam from "@hyperbeam/web";
-import { Expand, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
+import { Expand, Keyboard, LoaderCircle, Minimize2, MousePointer2, PictureInPicture2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import {
   FormEvent,
@@ -95,6 +95,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   const mobileKeyboardBridgeRef = useRef<HTMLTextAreaElement>(null);
   const [isReady, setIsReady] = useState(false);
   const [connectionState, setConnectionState] = useState<"connecting" | "playing" | "reconnecting" | "failed">("connecting");
+  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [browserError, setBrowserError] = useState("");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [hasPictureInPictureVideo, setHasPictureInPictureVideo] = useState(false);
@@ -660,7 +661,7 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
   }
 
   function forwardRemoteMouseEvent(
-    event: ReactPointerEvent<HTMLTextAreaElement>,
+    event: ReactPointerEvent<HTMLDivElement>,
     type: "mousedown" | "mousemove" | "mouseup",
   ) {
     const client = clientRef.current;
@@ -671,27 +672,35 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       : { type, ...position, button: event.button });
   }
 
-  function handleRemotePointerDown(event: ReactPointerEvent<HTMLTextAreaElement>) {
+  function handleRemotePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     enableSharedAudioFromGesture();
     forwardRemoteMouseEvent(event, "mousedown");
   }
 
-  function handleRemotePointerMove(event: ReactPointerEvent<HTMLTextAreaElement>) {
+  function handleRemotePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     forwardRemoteMouseEvent(event, "mousemove");
   }
 
-  function handleRemotePointerUp(event: ReactPointerEvent<HTMLTextAreaElement>) {
+  function handleRemotePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     forwardRemoteMouseEvent(event, "mouseup");
   }
 
-  function handleRemoteKey(
-    event: ReactKeyboardEvent<HTMLTextAreaElement>,
-    type: "keydown" | "keyup",
-  ) {
+  function forwardRemoteKey(event: ReactKeyboardEvent<HTMLElement>, type: "keydown" | "keyup") {
     const client = clientRef.current;
     if (!client) return;
+    event.preventDefault();
+    client.sendEvent({
+      type,
+      key: event.key,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+    });
+  }
+
+  function handleRemoteSurfaceKey(event: ReactKeyboardEvent<HTMLElement>, type: "keydown" | "keyup") {
     if (event.key === "Escape" && isFullscreen) {
       if (type === "keydown") {
         event.preventDefault();
@@ -699,6 +708,10 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
       }
       return;
     }
+    forwardRemoteKey(event, type);
+  }
+
+  function handleKeyboardBridgeKey(event: ReactKeyboardEvent<HTMLTextAreaElement>, type: "keydown" | "keyup") {
     if (
       event.key.length === 1 &&
       !event.ctrlKey &&
@@ -707,16 +720,8 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     ) {
       return;
     }
-    if (event.key === "Backspace" || event.key === "Enter") {
-      return;
-    }
-    event.preventDefault();
-    client.sendEvent({
-      type,
-      key: event.key,
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-    });
+    if (event.key === "Backspace" || event.key === "Enter") return;
+    handleRemoteSurfaceKey(event, type);
   }
 
   function handleMobileKeyboardInput(event: FormEvent<HTMLTextAreaElement>) {
@@ -747,16 +752,17 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
     event.currentTarget.value = "";
   }
 
-  function handleMobileKeyboardKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Backspace" && event.key !== "Enter") return;
-    event.preventDefault();
-    const client = clientRef.current;
-    if (!client) return;
-    client.sendEvent({ type: "keydown", key: event.key });
-    client.sendEvent({ type: "keyup", key: event.key });
+  function toggleMobileKeyboard() {
+    const bridge = mobileKeyboardBridgeRef.current;
+    if (!bridge) return;
+    if (isMobileKeyboardOpen) {
+      bridge.blur();
+    } else {
+      bridge.focus({ preventScroll: true });
+    }
   }
 
-  function handleRemoteWheel(event: ReactWheelEvent<HTMLTextAreaElement>) {
+  function handleRemoteWheel(event: ReactWheelEvent<HTMLDivElement>) {
     event.preventDefault();
     clientRef.current?.sendEvent({
       type: "wheel",
@@ -789,6 +795,17 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleMobileKeyboard}
+            disabled={!isReady}
+            aria-label={isMobileKeyboardOpen ? "Hide phone keyboard" : "Open phone keyboard"}
+            aria-pressed={isMobileKeyboardOpen}
+            title={isMobileKeyboardOpen ? "Hide phone keyboard" : "Open phone keyboard"}
+            className="holiday-button-quiet inline-flex h-9 w-9 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Keyboard size={15} />
+          </button>
           {room.adminToken && (
             <button
               type="button"
@@ -868,36 +885,36 @@ export const VirtualBrowser = forwardRef<VirtualBrowserHandle, VirtualBrowserPro
               }`}
             />
             {hasPictureInPictureVideo && (
-              <textarea
-                ref={mobileKeyboardBridgeRef}
-                aria-label="Type into the shared browser"
-                autoCapitalize="off"
-                autoComplete="off"
-                autoCorrect="off"
-                enterKeyHint="done"
+              <div
+                role="application"
+                aria-label="Shared browser controls"
+                tabIndex={0}
                 onPointerDown={handleRemotePointerDown}
-                onClick={(event) => event.preventDefault()}
                 onPointerMove={handleRemotePointerMove}
                 onPointerUp={handleRemotePointerUp}
                 onPointerCancel={handleRemotePointerUp}
                 onWheel={handleRemoteWheel}
-                onKeyDown={(event) => {
-                  if (event.key === "Backspace" || event.key === "Enter") {
-                    handleMobileKeyboardKeyDown(event);
-                  } else {
-                    handleRemoteKey(event, "keydown");
-                  }
-                }}
-                onKeyUp={(event) => {
-                  if (event.key !== "Backspace" && event.key !== "Enter") {
-                    handleRemoteKey(event, "keyup");
-                  }
-                }}
+                onKeyDown={(event) => handleRemoteSurfaceKey(event, "keydown")}
+                onKeyUp={(event) => handleRemoteSurfaceKey(event, "keyup")}
                 onContextMenu={(event) => event.preventDefault()}
-                onInput={handleMobileKeyboardInput}
-                className="absolute inset-0 z-[2] h-full w-full resize-none appearance-none overflow-hidden border-0 bg-transparent p-0 text-transparent caret-transparent outline-none touch-none"
+                className="absolute inset-0 z-[2] cursor-none bg-transparent outline-none touch-none"
               />
             )}
+            <textarea
+              ref={mobileKeyboardBridgeRef}
+              aria-label="Type into the shared browser"
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              enterKeyHint="done"
+              tabIndex={-1}
+              onFocus={() => setIsMobileKeyboardOpen(true)}
+              onBlur={() => setIsMobileKeyboardOpen(false)}
+              onKeyDown={(event) => handleKeyboardBridgeKey(event, "keydown")}
+              onKeyUp={(event) => handleKeyboardBridgeKey(event, "keyup")}
+              onInput={handleMobileKeyboardInput}
+              className="pointer-events-none absolute left-0 top-0 z-[1] h-px w-px resize-none overflow-hidden border-0 p-0 opacity-0"
+            />
             {isFullscreen && (
               <button
                 type="button"
